@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,6 +31,25 @@ def _normalize_url(url: str) -> str:
     if not cleaned.startswith(('http://', 'https://')):
         return f'https://{cleaned}'
     return cleaned
+
+
+def _verify_url_reachable(url: str) -> None:
+    try:
+        with httpx.Client(timeout=5.0, follow_redirects=True) as client:
+            res = client.head(url)
+            if res.status_code == 405:
+                res = client.get(url)
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Couldn't find that site in this universe. Check the URL and make sure it's live.",
+        ) from exc
+
+    if res.status_code >= 400:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{res.status_code}: That site doesn't exist in this universe. Check the URL and try again.",
+        )
 
 
 def _get_owned_website(db: Session, user_id: str, website_id: str) -> ConnectedWebsite:
@@ -75,6 +95,9 @@ def connect_website(
                 status_code=status.HTTP_409_CONFLICT,
                 detail='A website with this name or URL is already connected.',
             )
+
+    if payload.provider != 'Local Reference':
+        _verify_url_reachable(normalized_url)
 
     website_id = new_id()
     ws_dir, warning = clone_or_init_workspace(
@@ -152,6 +175,10 @@ def update_website(
                 status_code=status.HTTP_409_CONFLICT,
                 detail='Another connected website already uses this name or URL.',
             )
+
+    next_provider = payload.provider if payload.provider is not None else site.provider
+    if payload.url and next_provider != 'Local Reference':
+        _verify_url_reachable(next_url)
 
     site.name = next_name
     site.url = next_url
