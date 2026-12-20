@@ -96,8 +96,10 @@ def connect_website(
         status='connected',
         encrypted_token=encrypt_token(payload.access_token) if payload.access_token else None,
         workspace_path=str(ws_dir),
+        preview_branch='morf/preview',
     )
     db.add(site)
+    db.flush()
 
     log = ActivityLog(
         user_id=current_user.id,
