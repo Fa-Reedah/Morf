@@ -360,7 +360,10 @@ export function AIWorkspace({
             </select>
           </div>
 
-          <span
+          <a
+            href={selectedWebsite.url}
+            target="_blank"
+            rel="noopener noreferrer"
             className="morf-mono"
             style={{
               color: 'var(--text-muted)',
@@ -374,7 +377,7 @@ export function AIWorkspace({
           >
             {selectedWebsite.url}
             <ExternalLink size={11} />
-          </span>
+          </a>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

@@ -472,8 +472,21 @@ export function App() {
 
                     <div className="morf-site-meta-list">
                       <div className="morf-site-meta-row">
-                        <ExternalLink size={14} />
-                        <span className="morf-mono">{site.url.replace('https://', '')}</span>
+                        <a
+                          href={site.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${site.name} in a new tab`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 9,
+                            color: 'inherit',
+                          }}
+                        >
+                          <ExternalLink size={14} />
+                          <span className="morf-mono">{site.url.replace('https://', '')}</span>
+                        </a>
                       </div>
                       <div className="morf-site-meta-row">
                         <GitBranch size={14} />
@@ -483,7 +496,11 @@ export function App() {
                       </div>
                       <div className="morf-site-meta-row">
                         <Clock size={14} />
-                        <span>Edited {site.lastEdited}</span>
+                        <span>
+                          {site.lastEdited === 'Not yet edited'
+                            ? 'Not yet edited'
+                            : `Edited ${site.lastEdited}`}
+                        </span>
                       </div>
                     </div>
 
