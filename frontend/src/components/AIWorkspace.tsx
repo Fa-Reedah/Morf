@@ -5,7 +5,11 @@ import {
   ExternalLink,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   Monitor,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Rocket,
   RotateCcw,
@@ -139,6 +143,9 @@ export function AIWorkspace({
   onDeployWebsite,
 }: Props) {
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
+  const [chatLayout, setChatLayout] = useState<'normal' | 'expanded' | 'collapsed'>('normal')
+  const [previewMode, setPreviewMode] = useState<'live' | 'sandbox'>('live')
+  const [iframeKey, setIframeKey] = useState(0)
   const [input, setInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -282,6 +289,7 @@ export function AIWorkspace({
 
   const handleRefreshPreview = () => {
     setIsRefreshing(true)
+    setIframeKey((k) => k + 1)
     setTimeout(() => setIsRefreshing(false), 450)
   }
 
@@ -407,7 +415,15 @@ export function AIWorkspace({
       </header>
 
       {/* Split-Screen Body */}
-      <div className="morf-workspace-body">
+      <div
+        className={`morf-workspace-body ${
+          chatLayout === 'expanded'
+            ? 'is-chat-expanded'
+            : chatLayout === 'collapsed'
+              ? 'is-chat-collapsed'
+              : ''
+        }`}
+      >
         {/* Left Panel: AI Chat */}
         <section className="morf-chat-panel" aria-label="AI editing chat">
           <div
@@ -417,21 +433,44 @@ export function AIWorkspace({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: 8,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Sparkles size={15} color="var(--accent)" />
               <span style={{ fontSize: 13, fontWeight: 600 }}>AI Editor</span>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleResetPreview}
-              title="Reset preview to baseline"
-            >
-              <RotateCcw size={13} />
-              Reset
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() =>
+                  setChatLayout((prev) => (prev === 'expanded' ? 'normal' : 'expanded'))
+                }
+                title={chatLayout === 'expanded' ? 'Restore chat width' : 'Expand chat panel'}
+                aria-label={chatLayout === 'expanded' ? 'Restore chat width' : 'Expand chat panel'}
+              >
+                {chatLayout === 'expanded' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setChatLayout('collapsed')}
+                title="Hide chat to expand preview"
+                aria-label="Hide chat panel"
+              >
+                <PanelLeftClose size={13} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={handleResetPreview}
+                title="Reset preview to baseline"
+              >
+                <RotateCcw size={13} />
+                Reset
+              </button>
+            </div>
           </div>
 
           {/* Conversation History */}
@@ -572,6 +611,17 @@ export function AIWorkspace({
         <section className="morf-preview-panel" aria-label="Website live preview">
           <div className="morf-preview-toolbar">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {chatLayout === 'collapsed' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setChatLayout('normal')}
+                  title="Show AI chat panel"
+                >
+                  <PanelLeftOpen size={14} />
+                  Show Chat
+                </button>
+              )}
               <button
                 type="button"
                 className={`btn btn-sm ${viewport === 'desktop' ? 'btn-secondary' : 'btn-ghost'}`}
@@ -601,10 +651,21 @@ export function AIWorkspace({
               </button>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="morf-badge morf-badge-neutral">
-                {getStoredToken() ? 'Sandbox Preview' : 'Simulated Preview'}
-              </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${previewMode === 'live' ? 'btn-secondary' : 'btn-ghost'}`}
+                onClick={() => setPreviewMode('live')}
+              >
+                Live URL
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
+                onClick={() => setPreviewMode('sandbox')}
+              >
+                Sandbox
+              </button>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -625,11 +686,29 @@ export function AIWorkspace({
               style={{
                 width: previewWidth,
                 maxWidth: '100%',
+                height: previewMode === 'live' ? '100%' : 'auto',
+                minHeight: previewMode === 'live' ? '560px' : undefined,
                 opacity: isRefreshing ? 0.55 : 1,
                 transition: 'width 0.2s ease, opacity 0.15s ease',
               }}
             >
-              <NestwellPreview website={selectedWebsite} viewport={viewport} />
+              {previewMode === 'live' ? (
+                <iframe
+                  key={`${selectedWebsite.id}-${iframeKey}`}
+                  src={selectedWebsite.url}
+                  title={`${selectedWebsite.name} live preview`}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    minHeight: '560px',
+                    border: 'none',
+                    display: 'block',
+                    background: '#ffffff',
+                  }}
+                />
+              ) : (
+                <NestwellPreview website={selectedWebsite} viewport={viewport} />
+              )}
             </div>
           </div>
         </section>
