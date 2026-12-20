@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
   CheckCircle2,
@@ -22,10 +22,19 @@ import {
 import {
   INITIAL_ACTIVITY,
   INITIAL_WEBSITES,
+  mapBackendActivity,
+  mapBackendWebsite,
   type ActivityItem,
   type ConnectedWebsite,
   type WebsitePreviewOverrides,
 } from './data/morfData'
+import {
+  activityApi,
+  authApi,
+  getStoredToken,
+  setStoredToken,
+  websitesApi,
+} from './lib/api'
 import { AIWorkspace } from './components/AIWorkspace'
 import { AuthView } from './components/AuthView'
 import { ConnectWebsiteModal } from './components/ConnectWebsiteModal'
@@ -39,16 +48,69 @@ function ProviderIcon({ provider }: { provider: string }) {
 }
 
 export function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(true)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()))
   const [user, setUser] = useState({ name: 'Fareedah', email: 'fareedah@morf.dev' })
   const [activeTab, setActiveTab] = useState<NavTab>('overview')
-  const [websites, setWebsites] = useState<ConnectedWebsite[]>(INITIAL_WEBSITES)
-  const [activity, setActivity] = useState<ActivityItem[]>(INITIAL_ACTIVITY)
+  const [websites, setWebsites] = useState<ConnectedWebsite[]>(() =>
+    getStoredToken() ? [] : INITIAL_WEBSITES,
+  )
+  const [activity, setActivity] = useState<ActivityItem[]>(() =>
+    getStoredToken() ? [] : INITIAL_ACTIVITY,
+  )
   const [editingSiteId, setEditingSiteId] = useState<string | null>(null)
   const [showConnectModal, setShowConnectModal] = useState(false)
   const [editingDetailsSite, setEditingDetailsSite] = useState<ConnectedWebsite | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [settingsSaved, setSettingsSaved] = useState(false)
+
+  const syncFromBackend = useCallback(async () => {
+    if (!getStoredToken()) return
+    try {
+      const [me, siteRows, actRows] = await Promise.all([
+        authApi.me(),
+        websitesApi.list(),
+        activityApi.list(),
+      ])
+      setUser({ name: me.name, email: me.email })
+      setWebsites((prev) =>
+        siteRows.map((row) => {
+          const existing = prev.find((p) => p.id === row.id)
+          return mapBackendWebsite(row, existing?.overrides)
+        }),
+      )
+      setActivity(actRows.map(mapBackendActivity))
+      setIsAuthenticated(true)
+    } catch {
+      setStoredToken(null)
+      setIsAuthenticated(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!getStoredToken()) return
+    let cancelled = false
+    Promise.all([authApi.me(), websitesApi.list(), activityApi.list()])
+      .then(([me, siteRows, actRows]) => {
+        if (cancelled) return
+        setUser({ name: me.name, email: me.email })
+        setWebsites((prev) =>
+          siteRows.map((row) => {
+            const existing = prev.find((p) => p.id === row.id)
+            return mapBackendWebsite(row, existing?.overrides)
+          }),
+        )
+        setActivity(actRows.map(mapBackendActivity))
+        setIsAuthenticated(true)
+      })
+      .catch(() => {
+        if (cancelled) return
+        setStoredToken(null)
+        setIsAuthenticated(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   if (!isAuthenticated) {
     return (
@@ -56,6 +118,12 @@ export function App() {
         onAuthenticated={(name, email) => {
           setUser({ name, email })
           setIsAuthenticated(true)
+          if (getStoredToken()) {
+            void syncFromBackend()
+          } else {
+            setWebsites(INITIAL_WEBSITES)
+            setActivity(INITIAL_ACTIVITY)
+          }
         }}
       />
     )
@@ -68,6 +136,7 @@ export function App() {
     nextOverrides: WebsitePreviewOverrides,
     instruction: string,
     summary: string,
+    skipActivityAppend = false,
   ) => {
     const target = websites.find((w) => w.id === websiteId)
     if (!target) return
@@ -85,6 +154,11 @@ export function App() {
       ),
     )
 
+    if (skipActivityAppend) {
+      void syncFromBackend()
+      return
+    }
+
     const newItem: ActivityItem = {
       id: `act-${Date.now()}`,
       websiteId,
@@ -100,7 +174,7 @@ export function App() {
     setActivity((prev) => [newItem, ...prev])
   }
 
-  const handleDeployWebsite = (websiteId: string) => {
+  const handleDeployWebsite = (websiteId: string, skipActivityAppend = false) => {
     const target = websites.find((w) => w.id === websiteId)
     if (!target) return
 
@@ -115,6 +189,11 @@ export function App() {
           : w,
       ),
     )
+
+    if (skipActivityAppend) {
+      void syncFromBackend()
+      return
+    }
 
     const newItem: ActivityItem = {
       id: `act-dep-${Date.now()}`,
@@ -131,7 +210,14 @@ export function App() {
     setActivity((prev) => [newItem, ...prev])
   }
 
-  const handleDisconnectWebsite = (websiteId: string) => {
+  const handleDisconnectWebsite = async (websiteId: string) => {
+    if (getStoredToken()) {
+      try {
+        await websitesApi.disconnect(websiteId)
+      } catch {
+        return
+      }
+    }
     setWebsites((prev) => prev.filter((w) => w.id !== websiteId))
     if (editingSiteId === websiteId) setEditingSiteId(null)
   }
@@ -221,7 +307,10 @@ export function App() {
           <button
             type="button"
             className="morf-nav-item"
-            onClick={() => setIsAuthenticated(false)}
+            onClick={() => {
+              authApi.logout()
+              setIsAuthenticated(false)
+            }}
           >
             <LogOut size={15} />
             <span>Sign out</span>
@@ -243,7 +332,9 @@ export function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="morf-demo-banner">Demo workspace</span>
+                <span className="morf-demo-banner">
+                  {getStoredToken() ? 'Connected to API' : 'Demo workspace'}
+                </span>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -271,21 +362,21 @@ export function App() {
                 </p>
 
                 <div className="morf-source-list">
-                  <div className="morf-source-row">
-                    <FolderGit2 size={15} color="var(--text-secondary)" />
-                    <span className="morf-source-label">GitHub:</span>
-                    <span className="morf-source-value">@Fareedah</span>
-                  </div>
-                  <div className="morf-source-row">
-                    <Layers size={15} color="var(--accent)" />
-                    <span className="morf-source-label">Vercel:</span>
-                    <span className="morf-source-value">@fareedah-studio</span>
-                  </div>
-                  <div className="morf-source-row">
-                    <Globe size={15} color="var(--info)" />
-                    <span className="morf-source-label">Netlify:</span>
-                    <span className="morf-source-value">@kinetix-docs</span>
-                  </div>
+                  {websites.length === 0 ? (
+                    <div className="morf-source-row">
+                      <Globe size={15} color="var(--text-muted)" />
+                      <span className="morf-source-label">Sources:</span>
+                      <span className="morf-source-value">No websites connected yet</span>
+                    </div>
+                  ) : (
+                    websites.slice(0, 3).map((site) => (
+                      <div key={site.id} className="morf-source-row">
+                        <ProviderIcon provider={site.provider} />
+                        <span className="morf-source-label">{site.provider}:</span>
+                        <span className="morf-source-value">{site.repoOrSource}</span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -656,7 +747,10 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (getStoredToken()) {
+                        await authApi.updateMe({ name: user.name, email: user.email })
+                      }
                       setSettingsSaved(true)
                       setTimeout(() => setSettingsSaved(false), 2000)
                     }}

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
 import { DEFAULT_OVERRIDES, SUGGESTED_PROMPTS } from '../data/morfData'
+import { aiApi, deployApi, getStoredToken } from '../lib/api'
 import { NestwellPreview } from './NestwellPreview'
 
 type Props = {
@@ -29,11 +30,12 @@ type Props = {
     nextOverrides: WebsitePreviewOverrides,
     instruction: string,
     summary: string,
+    skipActivityAppend?: boolean,
   ) => void
-  onDeployWebsite: (websiteId: string) => void
+  onDeployWebsite: (websiteId: string, skipActivityAppend?: boolean) => void
 }
 
-function interpretInstruction(
+function interpretPreviewOverrides(
   prompt: string,
   current: WebsitePreviewOverrides,
 ): {
@@ -141,7 +143,9 @@ export function AIWorkspace({
   const [isProcessing, setIsProcessing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [showDeployModal, setShowDeployModal] = useState(false)
-  const [deployState, setDeployState] = useState<'confirm' | 'deploying' | 'done'>('confirm')
+  const [deployState, setDeployState] = useState<'confirm' | 'deploying' | 'done' | 'error'>('confirm')
+  const [deployError, setDeployError] = useState('')
+  const [deployMessage, setDeployMessage] = useState('')
   const [messagesBySite, setMessagesBySite] = useState<Record<string, ChatMessage[]>>({})
   const msgCounter = useRef(0)
 
@@ -149,6 +153,33 @@ export function AIWorkspace({
     msgCounter.current += 1
     return `${prefix}-${msgCounter.current}`
   }
+
+  useEffect(() => {
+    if (!getStoredToken()) return
+    let cancelled = false
+    aiApi
+      .chatHistory(selectedWebsite.id)
+      .then((history) => {
+        if (cancelled || history.length === 0) return
+        setMessagesBySite((prev) => ({
+          ...prev,
+          [selectedWebsite.id]: history.map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            timestamp: 'Saved',
+            targetFile: m.target_file ?? undefined,
+            status: m.status ?? undefined,
+          })),
+        }))
+      })
+      .catch(() => {
+        // Keep default welcome message if history fetch fails
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedWebsite.id])
 
   const messages = messagesBySite[selectedWebsite.id] ?? [
     {
@@ -159,7 +190,7 @@ export function AIWorkspace({
     },
   ]
 
-  const submitPrompt = (text: string) => {
+  const submitPrompt = async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || isProcessing) return
 
@@ -177,19 +208,68 @@ export function AIWorkspace({
     setInput('')
     setIsProcessing(true)
 
+    const previewGuess = interpretPreviewOverrides(trimmed, selectedWebsite.overrides)
+
+    if (getStoredToken()) {
+      try {
+        const res = await aiApi.submitEdit(selectedWebsite.id, trimmed)
+        const aiMsg: ChatMessage = {
+          id: res.assistant_message.id,
+          role: 'assistant',
+          content: res.assistant_message.content,
+          timestamp: 'Just now',
+          targetFile: res.assistant_message.target_file ?? undefined,
+          status: res.assistant_message.status ?? undefined,
+        }
+
+        if (res.assistant_message.status === 'applied') {
+          onApplyEdit(
+            selectedWebsite.id,
+            previewGuess.next ?? selectedWebsite.overrides,
+            trimmed,
+            res.assistant_message.content,
+            true,
+          )
+        }
+
+        setMessagesBySite((prev) => ({
+          ...prev,
+          [selectedWebsite.id]: [...(prev[selectedWebsite.id] ?? []), aiMsg],
+        }))
+      } catch (err) {
+        const errMsg: ChatMessage = {
+          id: nextId('e'),
+          role: 'assistant',
+          content:
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the AI editing endpoint.',
+          timestamp: 'Error',
+          status: 'error',
+        }
+        setMessagesBySite((prev) => ({
+          ...prev,
+          [selectedWebsite.id]: [...(prev[selectedWebsite.id] ?? []), errMsg],
+        }))
+      } finally {
+        setIsProcessing(false)
+      }
+      return
+    }
+
+    // Offline demo fallback
     setTimeout(() => {
-      const result = interpretInstruction(trimmed, selectedWebsite.overrides)
       const aiMsg: ChatMessage = {
         id: nextId('a'),
         role: 'assistant',
-        content: result.reply,
+        content: previewGuess.reply,
         timestamp: 'Just now',
-        targetFile: result.targetFile,
-        status: result.status,
+        targetFile: previewGuess.targetFile,
+        status: previewGuess.status,
       }
 
-      if (result.next && result.summary) {
-        onApplyEdit(selectedWebsite.id, result.next, trimmed, result.summary)
+      if (previewGuess.next && previewGuess.summary) {
+        onApplyEdit(selectedWebsite.id, previewGuess.next, trimmed, previewGuess.summary)
       }
 
       setMessagesBySite((prev) => ({
@@ -197,7 +277,7 @@ export function AIWorkspace({
         [selectedWebsite.id]: [...(prev[selectedWebsite.id] ?? []), aiMsg],
       }))
       setIsProcessing(false)
-    }, 650)
+    }, 550)
   }
 
   const handleRefreshPreview = () => {
@@ -205,21 +285,45 @@ export function AIWorkspace({
     setTimeout(() => setIsRefreshing(false), 450)
   }
 
-  const handleResetPreview = () => {
+  const handleResetPreview = async () => {
+    if (getStoredToken()) {
+      try {
+        await aiApi.resetPreview(selectedWebsite.id)
+      } catch {
+        // Ignore reset error
+      }
+    }
     onApplyEdit(
       selectedWebsite.id,
       { ...DEFAULT_OVERRIDES },
       'Reset preview to original baseline',
       'Restored original website styles and copy',
+      Boolean(getStoredToken()),
     )
   }
 
-  const handleConfirmDeploy = () => {
+  const handleConfirmDeploy = async () => {
     setDeployState('deploying')
+    setDeployError('')
+
+    if (getStoredToken()) {
+      try {
+        const res = await deployApi.deploy(selectedWebsite.id, true)
+        setDeployMessage(res.message)
+        onDeployWebsite(selectedWebsite.id, true)
+        setDeployState('done')
+      } catch (err) {
+        setDeployError(err instanceof Error ? err.message : 'Deployment failed.')
+        setDeployState('error')
+      }
+      return
+    }
+
     setTimeout(() => {
+      setDeployMessage(`${selectedWebsite.name} is marked as published in this demo session.`)
       onDeployWebsite(selectedWebsite.id)
       setDeployState('done')
-    }, 950)
+    }, 800)
   }
 
   const previewWidth =
@@ -289,6 +393,7 @@ export function AIWorkspace({
             disabled={selectedWebsite.unpublishedChanges === 0}
             onClick={() => {
               setDeployState('confirm')
+              setDeployError('')
               setShowDeployModal(true)
             }}
           >
@@ -346,11 +451,17 @@ export function AIWorkspace({
                   padding: '10px 13px',
                   borderRadius: 'var(--radius-md)',
                   background:
-                    msg.role === 'user' ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                    msg.status === 'error'
+                      ? 'var(--error-bg)'
+                      : msg.role === 'user'
+                        ? 'var(--accent-subtle)'
+                        : 'var(--bg-surface)',
                   border:
-                    msg.role === 'user'
-                      ? '1px solid var(--accent-border)'
-                      : '1px solid var(--border-subtle)',
+                    msg.status === 'error'
+                      ? '1px solid rgba(239, 68, 68, 0.35)'
+                      : msg.role === 'user'
+                        ? '1px solid var(--accent-border)'
+                        : '1px solid var(--border-subtle)',
                   fontSize: 13,
                   lineHeight: 1.5,
                 }}
@@ -488,7 +599,9 @@ export function AIWorkspace({
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="morf-badge morf-badge-neutral">Simulated Preview</span>
+              <span className="morf-badge morf-badge-neutral">
+                {getStoredToken() ? 'Sandbox Preview' : 'Simulated Preview'}
+              </span>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -573,9 +686,6 @@ export function AIWorkspace({
                   <div style={{ marginTop: 4 }}>
                     Target URL: <span className="morf-mono">{selectedWebsite.url}</span>
                   </div>
-                  <div style={{ marginTop: 6, color: 'var(--accent-hover)' }}>
-                    Demo mode: simulates deployment confirmation without pushing to a live host.
-                  </div>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -601,19 +711,36 @@ export function AIWorkspace({
                   color="var(--accent)"
                   style={{ animation: 'spin 1s linear infinite', marginBottom: 12 }}
                 />
-                <p style={{ margin: '0 0 4px', fontWeight: 500 }}>Deploying via {selectedWebsite.provider}...</p>
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-                  Validating build and updating preview status
+                <p style={{ margin: '0 0 4px', fontWeight: 500 }}>
+                  Deploying via {selectedWebsite.provider}...
                 </p>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+                  Validating changes and updating deployment status
+                </p>
+              </div>
+            )}
+
+            {deployState === 'error' && (
+              <div style={{ padding: '16px 8px' }}>
+                <p style={{ color: '#fca5a5', fontSize: 13, margin: '0 0 16px' }}>{deployError}</p>
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => setShowDeployModal(false)}
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             )}
 
             {deployState === 'done' && (
               <div style={{ padding: '20px 8px', textAlign: 'center' }}>
                 <CheckCircle2 size={30} color="var(--success)" style={{ marginBottom: 10 }} />
-                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>Demo deployment complete</p>
+                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>Deployment complete</p>
                 <p style={{ margin: '0 0 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>
-                  {selectedWebsite.name} is marked as published in this demonstration session.
+                  {deployMessage}
                 </p>
                 <button
                   type="button"

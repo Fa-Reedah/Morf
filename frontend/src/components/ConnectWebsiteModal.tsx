@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { AlertCircle, CheckCircle2, Globe, Loader2, Shield, X } from 'lucide-react'
 import type { ConnectedWebsite, ConnectionProvider } from '../data/morfData'
-import { DEFAULT_OVERRIDES } from '../data/morfData'
+import { DEFAULT_OVERRIDES, mapBackendWebsite } from '../data/morfData'
+import { getStoredToken, websitesApi } from '../lib/api'
 
 type Props = {
   existingWebsites: ConnectedWebsite[]
@@ -22,10 +23,11 @@ export function ConnectWebsiteModal({
   const [repoOrSource, setRepoOrSource] = useState(initialWebsite?.repoOrSource ?? '')
   const [provider, setProvider] = useState<ConnectionProvider>(initialWebsite?.provider ?? 'GitHub')
   const [framework, setFramework] = useState(initialWebsite?.framework ?? 'Next.js')
+  const [accessToken, setAccessToken] = useState('')
   const [step, setStep] = useState<'form' | 'connecting' | 'success' | 'error'>('form')
   const [errorMsg, setErrorMsg] = useState('')
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     const cleanName = name.trim()
     const cleanUrl = url.trim()
@@ -56,15 +58,45 @@ export function ConnectWebsiteModal({
     setStep('connecting')
     setErrorMsg('')
 
-    setTimeout(() => {
-      if (normalizedUrl.includes('fail') || cleanSource.includes('fail')) {
-        setErrorMsg(
-          'Could not verify repository read access. Check that the repository exists and Morf permissions are granted.',
-        )
-        setStep('error')
-        return
-      }
+    // Use real backend API when authenticated
+    if (getStoredToken()) {
+      try {
+        const savedSite = initialWebsite
+          ? mapBackendWebsite(
+              await websitesApi.update(initialWebsite.id, {
+                name: cleanName,
+                url: normalizedUrl,
+                repo_or_source: cleanSource,
+                provider,
+                framework,
+                access_token: accessToken.trim() || undefined,
+              }),
+              initialWebsite.overrides,
+            )
+          : mapBackendWebsite(
+              (
+                await websitesApi.connect({
+                  name: cleanName,
+                  url: normalizedUrl,
+                  repo_or_source: cleanSource,
+                  provider,
+                  framework,
+                  access_token: accessToken.trim() || undefined,
+                })
+              ).website,
+            )
 
+        setStep('success')
+        setTimeout(() => onConnect(savedSite), 450)
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Could not connect website.')
+        setStep('error')
+      }
+      return
+    }
+
+    // Offline demo fallback
+    setTimeout(() => {
       const savedSite: ConnectedWebsite = initialWebsite
         ? {
             ...initialWebsite,
@@ -95,10 +127,8 @@ export function ConnectWebsiteModal({
           }
 
       setStep('success')
-      setTimeout(() => {
-        onConnect(savedSite)
-      }, 650)
-    }, 900)
+      setTimeout(() => onConnect(savedSite), 500)
+    }, 600)
   }
 
   return (
@@ -131,7 +161,9 @@ export function ConnectWebsiteModal({
         <div className="morf-demo-banner" style={{ marginBottom: 18, width: '100%' }}>
           <Shield size={14} color="var(--accent)" />
           <span>
-            Frontend demonstration: simulates repository verification without external OAuth tokens.
+            {getStoredToken()
+              ? 'Connected to Morf backend: tokens are encrypted and stored securely.'
+              : 'Offline demo mode: sign in with an account to persist connections to PostgreSQL.'}
           </span>
         </div>
 
@@ -142,9 +174,11 @@ export function ConnectWebsiteModal({
               color="var(--accent)"
               style={{ animation: 'spin 1s linear infinite', marginBottom: 12 }}
             />
-            <p style={{ margin: '0 0 4px', fontWeight: 500 }}>Verifying connection...</p>
+            <p style={{ margin: '0 0 4px', fontWeight: 500 }}>
+              {isEditing ? 'Saving website details...' : 'Verifying connection...'}
+            </p>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-              Inspecting {provider} source structure and preview configuration
+              Inspecting {provider} source structure and preview sandbox
             </p>
           </div>
         )}
@@ -259,22 +293,21 @@ export function ConnectWebsiteModal({
               </div>
             </div>
 
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--bg-main)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: 12,
-                color: 'var(--text-muted)',
-              }}
-            >
-              <strong style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
-                Required access:
-              </strong>{' '}
-              Read source files, create isolated preview branches, and open deployment requests only
-              when you confirm.
-            </div>
+            {provider === 'GitHub' && (
+              <div className="morf-field">
+                <label className="morf-label" htmlFor="site-token">
+                  GitHub Access Token (optional, for private repos &amp; deploy push)
+                </label>
+                <input
+                  id="site-token"
+                  type="password"
+                  className="morf-input morf-mono"
+                  placeholder={isEditing ? 'Leave blank to keep existing token' : 'ghp_...'}
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                />
+              </div>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
               <button type="button" className="btn btn-secondary" onClick={onClose}>

@@ -7,8 +7,10 @@ import {
   FolderGit2,
   Globe,
   Layers,
+  Loader2,
   Sparkles,
 } from 'lucide-react'
+import { authApi, setStoredToken } from '../lib/api'
 
 type Props = {
   onAuthenticated: (name: string, email: string) => void
@@ -20,6 +22,7 @@ export function AuthView({ onAuthenticated }: Props) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -29,7 +32,7 @@ export function AuthView({ onAuthenticated }: Props) {
     setNotice('')
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
     setNotice('')
@@ -40,7 +43,15 @@ export function AuthView({ onAuthenticated }: Props) {
     }
 
     if (mode === 'recover') {
-      setNotice(`Demo mode: password recovery instructions would be sent to ${email}.`)
+      setLoading(true)
+      try {
+        const res = await authApi.recover(email.trim())
+        setNotice(res.message)
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Recovery request failed.')
+      } finally {
+        setLoading(false)
+      }
       return
     }
 
@@ -54,11 +65,31 @@ export function AuthView({ onAuthenticated }: Props) {
       return
     }
 
-    const derivedName = name.trim() || email.split('@')[0] || 'Developer'
-    onAuthenticated(derivedName, email.trim())
+    setLoading(true)
+    try {
+      const res =
+        mode === 'signup'
+          ? await authApi.register({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+            })
+          : await authApi.login({
+              email: email.trim(),
+              password,
+            })
+
+      setStoredToken(res.access_token)
+      onAuthenticated(res.user.name, res.user.email)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleDemoProvider = (provider: string) => {
+    setStoredToken(null)
     onAuthenticated(`Fareedah (${provider})`, 'fareedah@morf.dev')
   }
 
@@ -67,7 +98,15 @@ export function AuthView({ onAuthenticated }: Props) {
       <div className="morf-auth-card">
         {/* Left Column: Form */}
         <div className="morf-auth-form-col">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 18 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              marginBottom: 18,
+            }}
+          >
             <span className="morf-brand-mark" style={{ width: 22, height: 22 }}>
               <Layers size={13} />
             </span>
@@ -103,7 +142,7 @@ export function AuthView({ onAuthenticated }: Props) {
                   type="button"
                   className="morf-auth-oauth-btn"
                   onClick={() => handleDemoProvider('GitHub')}
-                  title="Continue with GitHub (Demo)"
+                  title="Continue with GitHub (Offline Demo)"
                   aria-label="Continue with GitHub"
                 >
                   <FolderGit2 size={16} />
@@ -112,7 +151,7 @@ export function AuthView({ onAuthenticated }: Props) {
                   type="button"
                   className="morf-auth-oauth-btn"
                   onClick={() => handleDemoProvider('Vercel')}
-                  title="Continue with Vercel (Demo)"
+                  title="Continue with Vercel (Offline Demo)"
                   aria-label="Continue with Vercel"
                 >
                   <Layers size={16} />
@@ -120,9 +159,9 @@ export function AuthView({ onAuthenticated }: Props) {
                 <button
                   type="button"
                   className="morf-auth-oauth-btn"
-                  onClick={() => handleDemoProvider('Web')}
-                  title="Continue with Demo Account"
-                  aria-label="Continue with Demo Account"
+                  onClick={() => handleDemoProvider('Demo')}
+                  title="Continue in Offline Demo"
+                  aria-label="Continue in Offline Demo"
                 >
                   <Globe size={16} />
                 </button>
@@ -245,7 +284,8 @@ export function AuthView({ onAuthenticated }: Props) {
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary morf-auth-submit">
+            <button type="submit" className="btn btn-primary morf-auth-submit" disabled={loading}>
+              {loading && <Loader2 size={15} style={{ animation: 'spin 1s linear infinite' }} />}
               {mode === 'login'
                 ? 'Log in'
                 : mode === 'signup'

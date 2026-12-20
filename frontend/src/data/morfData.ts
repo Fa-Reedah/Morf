@@ -163,3 +163,73 @@ export const SUGGESTED_PROMPTS = [
   'Change the primary button colour to violet',
   'Remove the testimonials section',
 ]
+
+export function formatRelativeTime(isoDate: string | null | undefined): string {
+  if (!isoDate) return 'Never'
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoDate).getTime()) / 1000))
+  if (diffSec < 60) return 'Just now'
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`
+  return `${Math.floor(diffSec / 86400)}d ago`
+}
+
+export function mapBackendWebsite(
+  w: {
+    id: string
+    name: string
+    url: string
+    repo_or_source: string
+    provider: string
+    framework: string
+    status: string
+    unpublished_changes: number
+    last_edited_at: string | null
+    last_deployed_at: string | null
+  },
+  existingOverrides?: WebsitePreviewOverrides,
+): ConnectedWebsite {
+  return {
+    id: w.id,
+    name: w.name,
+    url: w.url,
+    repoOrSource: w.repo_or_source,
+    provider: (w.provider as ConnectionProvider) || 'GitHub',
+    framework: w.framework,
+    status: (w.status as ConnectedWebsite['status']) || 'connected',
+    lastEdited: w.last_edited_at ? formatRelativeTime(w.last_edited_at) : 'Not yet edited',
+    unpublishedChanges: w.unpublished_changes,
+    lastDeployed: w.last_deployed_at ? formatRelativeTime(w.last_deployed_at) : 'Not yet deployed',
+    overrides: existingOverrides ?? {
+      ...DEFAULT_OVERRIDES,
+      headline: w.name.toLowerCase().includes('nestwell')
+        ? DEFAULT_OVERRIDES.headline
+        : `Welcome to ${w.name}.`,
+    },
+  }
+}
+
+export function mapBackendActivity(a: {
+  id: string
+  website_id: string | null
+  website_name: string
+  instruction: string
+  summary: string
+  change_status: string
+  deployment_status: string
+  version_ref: string
+  source: string
+  created_at: string
+}): ActivityItem {
+  return {
+    id: a.id,
+    websiteId: a.website_id ?? '',
+    websiteName: a.website_name,
+    instruction: a.instruction,
+    summary: a.summary,
+    timestamp: formatRelativeTime(a.created_at),
+    changeStatus: (a.change_status as ActivityItem['changeStatus']) || 'Applied to preview',
+    deploymentStatus: (a.deployment_status as ActivityItem['deploymentStatus']) || 'Preview only',
+    versionRef: a.version_ref,
+    source: (a.source as ConnectionProvider) || 'GitHub',
+  }
+}
