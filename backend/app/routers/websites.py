@@ -1,0 +1,212 @@
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.security import encrypt_token, get_current_user
+from app.db.models import ActivityLog, ConnectedWebsite, User, new_id
+from app.db.session import get_db
+from app.schemas.websites import (
+    ConnectWebsiteRequest,
+    ConnectWebsiteResponse,
+    FileTreeResponse,
+    UpdateWebsiteRequest,
+    WebsiteResponse,
+)
+from app.services.git_workspace import (
+    clone_or_init_workspace,
+    detect_framework,
+    inspect_workspace_files,
+    remove_workspace,
+    resolve_safe_path,
+)
+
+router = APIRouter(prefix='/api/websites', tags=['websites'])
+
+
+def _normalize_url(url: str) -> str:
+    cleaned = url.strip()
+    if not cleaned.startswith(('http://', 'https://')):
+        return f'https://{cleaned}'
+    return cleaned
+
+
+def _get_owned_website(db: Session, user_id: str, website_id: str) -> ConnectedWebsite:
+    site = db.scalar(
+        select(ConnectedWebsite).where(
+            ConnectedWebsite.id == website_id,
+            ConnectedWebsite.user_id == user_id,
+        )
+    )
+    if not site:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Website not found.')
+    return site
+
+
+@router.get('', response_model=list[WebsiteResponse])
+def list_websites(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    sites = db.scalars(
+        select(ConnectedWebsite)
+        .where(ConnectedWebsite.user_id == current_user.id)
+        .order_by(ConnectedWebsite.created_at.desc())
+    ).all()
+    return list(sites)
+
+
+@router.post('', response_model=ConnectWebsiteResponse, status_code=status.HTTP_201_CREATED)
+def connect_website(
+    payload: ConnectWebsiteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    clean_name = payload.name.strip()
+    normalized_url = _normalize_url(payload.url)
+
+    existing = db.scalars(
+        select(ConnectedWebsite).where(ConnectedWebsite.user_id == current_user.id)
+    ).all()
+    for site in existing:
+        if site.name.lower() == clean_name.lower() or site.url.lower() == normalized_url.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='A website with this name or URL is already connected.',
+            )
+
+    website_id = new_id()
+    ws_dir, warning = clone_or_init_workspace(
+        website_id=website_id,
+        repo_or_source=payload.repo_or_source.strip(),
+        provider=payload.provider,
+        access_token=payload.access_token,
+    )
+    detected_fw = detect_framework(ws_dir, fallback=payload.framework)
+
+    site = ConnectedWebsite(
+        id=website_id,
+        user_id=current_user.id,
+        name=clean_name,
+        url=normalized_url,
+        repo_or_source=payload.repo_or_source.strip(),
+        provider=payload.provider,
+        framework=detected_fw,
+        status='connected',
+        encrypted_token=encrypt_token(payload.access_token) if payload.access_token else None,
+        workspace_path=str(ws_dir),
+    )
+    db.add(site)
+
+    log = ActivityLog(
+        user_id=current_user.id,
+        website_id=site.id,
+        website_name=site.name,
+        instruction='Connected website to Morf',
+        summary=f'Provisioned {site.provider} sandbox on branch {site.preview_branch}',
+        change_status='Connected',
+        deployment_status='In sync',
+        version_ref=site.preview_branch,
+        source=site.provider,
+    )
+    db.add(log)
+    db.commit()
+    db.refresh(site)
+
+    return ConnectWebsiteResponse(website=WebsiteResponse.model_validate(site), warning=warning)
+
+
+@router.get('/{website_id}', response_model=WebsiteResponse)
+def get_website(
+    website_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _get_owned_website(db, current_user.id, website_id)
+
+
+@router.patch('/{website_id}', response_model=WebsiteResponse)
+def update_website(
+    website_id: str,
+    payload: UpdateWebsiteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    site = _get_owned_website(db, current_user.id, website_id)
+
+    next_name = payload.name.strip() if payload.name else site.name
+    next_url = _normalize_url(payload.url) if payload.url else site.url
+
+    others = db.scalars(
+        select(ConnectedWebsite).where(
+            ConnectedWebsite.user_id == current_user.id,
+            ConnectedWebsite.id != site.id,
+        )
+    ).all()
+    for other in others:
+        if other.name.lower() == next_name.lower() or other.url.lower() == next_url.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail='Another connected website already uses this name or URL.',
+            )
+
+    site.name = next_name
+    site.url = next_url
+    if payload.repo_or_source is not None:
+        site.repo_or_source = payload.repo_or_source.strip()
+    if payload.provider is not None:
+        site.provider = payload.provider
+    if payload.framework is not None:
+        site.framework = payload.framework
+    if payload.access_token:
+        site.encrypted_token = encrypt_token(payload.access_token)
+
+    db.commit()
+    db.refresh(site)
+    return site
+
+
+@router.delete('/{website_id}', status_code=status.HTTP_204_NO_CONTENT)
+def disconnect_website(
+    website_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    site = _get_owned_website(db, current_user.id, website_id)
+    remove_workspace(site.workspace_path)
+    db.delete(site)
+    db.commit()
+
+
+@router.get('/{website_id}/files', response_model=FileTreeResponse)
+def list_website_files(
+    website_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    site = _get_owned_website(db, current_user.id, website_id)
+    ws_dir = Path(site.workspace_path) if site.workspace_path else Path()
+    files = inspect_workspace_files(ws_dir)
+    return FileTreeResponse(website_id=site.id, framework=site.framework, files=files)
+
+
+@router.get('/{website_id}/files/content')
+def get_website_file_content(
+    website_id: str,
+    path: str = Query(..., min_length=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    site = _get_owned_website(db, current_user.id, website_id)
+    if not site.workspace_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Workspace not found.')
+    try:
+        target = resolve_safe_path(Path(site.workspace_path), path)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found.')
+
+    return {'path': path, 'content': target.read_text(encoding='utf-8', errors='replace')}
