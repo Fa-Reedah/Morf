@@ -765,3 +765,207 @@ a {
     border-bottom: 1px solid var(--border-subtle);
   }
 }
+
+/* Split-Card Auth Layout (Login / Signup / Recovery) */
+.morf-auth-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg-main);
+}
+
+.morf-auth-card {
+  width: 100%;
+  max-width: 800px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 24px;
+  display: grid;
+  grid-template-columns: 0.95fr 1.05fr;
+  overflow: hidden;
+  min-height: 480px;
+}
+
+.morf-auth-form-col {
+  padding: 34px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.morf-auth-heading {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  text-align: center;
+  margin: 0 0 22px;
+  color: var(--text-primary);
+}
+
+.morf-auth-oauth-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.morf-auth-oauth-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.morf-auth-oauth-btn:hover {
+  background: var(--bg-surface-hover);
+  border-color: var(--border);
+}
+
+.morf-auth-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 14px;
+}
+
+.morf-auth-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding-left: 6px;
+}
+
+.morf-auth-input {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 11px 18px;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.morf-auth-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-main);
+}
+
+.morf-auth-submit {
+  border-radius: 999px;
+  padding: 12px 20px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.morf-auth-footer {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.morf-auth-link {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.morf-auth-link:hover {
+  color: var(--accent-hover);
+}
+
+.morf-auth-visual-col {
+  margin: 18px 18px 18px 0;
+  border-radius: 18px;
+  background: #141418;
+  border: 1px solid var(--border-subtle);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 20px;
+}
+
+.morf-auth-grid-bg {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.morf-auth-callout {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(28, 28, 31, 0.92);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.morf-auth-callout-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--bg-main);
+  border: 1px solid var(--border-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.morf-auth-pill-bottom {
+  position: relative;
+  z-index: 1;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+@media (max-width: 768px) {
+  .morf-auth-card {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+  .morf-auth-form-col {
+    padding: 32px 22px;
+  }
+  .morf-auth-visual-col {
+    display: none;
+  }
+}

@@ -1,5 +1,14 @@
 import { useState } from 'react'
-import { Layers, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react'
+import {
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FolderGit2,
+  Globe,
+  Layers,
+  Sparkles,
+} from 'lucide-react'
 
 type Props = {
   onAuthenticated: (name: string, email: string) => void
@@ -7,11 +16,18 @@ type Props = {
 
 export function AuthView({ onAuthenticated }: Props) {
   const [mode, setMode] = useState<'login' | 'signup' | 'recover'>('login')
-  const [name, setName] = useState('Fareedah')
-  const [email, setEmail] = useState('fareedah@morf.dev')
-  const [password, setPassword] = useState('••••••••••••')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const switchMode = (next: 'login' | 'signup' | 'recover') => {
+    setMode(next)
+    setError('')
+    setNotice('')
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -34,46 +50,89 @@ export function AuthView({ onAuthenticated }: Props) {
     }
 
     if (mode === 'signup' && !name.trim()) {
-      setError('Enter your name to create a workspace account.')
+      setError('Enter your full name to create an account.')
       return
     }
 
-    onAuthenticated(name.trim() || 'Fareedah', email.trim())
+    const derivedName = name.trim() || email.split('@')[0] || 'Developer'
+    onAuthenticated(derivedName, email.trim())
+  }
+
+  const handleDemoProvider = (provider: string) => {
+    onAuthenticated(`Fareedah (${provider})`, 'fareedah@morf.dev')
   }
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        background: 'var(--bg-main)',
-      }}
-    >
-      <div style={{ width: '100%', maxWidth: 400 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
-          <span className="morf-brand-mark">
-            <Layers size={15} />
-          </span>
-          <span className="morf-brand-name">Morf</span>
-          <span className="morf-badge morf-badge-neutral" style={{ marginLeft: 'auto' }}>
-            Frontend Demo
-          </span>
-        </div>
+    <div className="morf-auth-page">
+      <div className="morf-auth-card">
+        {/* Left Column: Form */}
+        <div className="morf-auth-form-col">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 18 }}>
+            <span className="morf-brand-mark" style={{ width: 22, height: 22 }}>
+              <Layers size={13} />
+            </span>
+            <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.02em' }}>Morf</span>
+          </div>
 
-        <div className="morf-card">
-          <h1 style={{ fontSize: 20, fontWeight: 600, margin: '0 0 4px' }}>
-            {mode === 'login'
-              ? 'Sign in to Morf'
-              : mode === 'signup'
-                ? 'Create your Morf account'
-                : 'Reset password'}
+          <h1 className="morf-auth-heading">
+            {mode === 'login' ? (
+              <>
+                Welcome back
+                <br />
+                to Morf
+              </>
+            ) : mode === 'signup' ? (
+              <>
+                Start editing
+                <br />
+                with Morf
+              </>
+            ) : (
+              <>
+                Reset your
+                <br />
+                password
+              </>
+            )}
           </h1>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '0 0 20px' }}>
-            Describe the change. See the result. Deploy when ready.
-          </p>
+
+          {mode !== 'recover' && (
+            <>
+              <div className="morf-auth-oauth-group" aria-label="Quick demo sign in">
+                <button
+                  type="button"
+                  className="morf-auth-oauth-btn"
+                  onClick={() => handleDemoProvider('GitHub')}
+                  title="Continue with GitHub (Demo)"
+                  aria-label="Continue with GitHub"
+                >
+                  <FolderGit2 size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="morf-auth-oauth-btn"
+                  onClick={() => handleDemoProvider('Vercel')}
+                  title="Continue with Vercel (Demo)"
+                  aria-label="Continue with Vercel"
+                >
+                  <Layers size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="morf-auth-oauth-btn"
+                  onClick={() => handleDemoProvider('Web')}
+                  title="Continue with Demo Account"
+                  aria-label="Continue with Demo Account"
+                >
+                  <Globe size={16} />
+                </button>
+              </div>
+
+              <div className="morf-auth-divider">
+                <span>or</span>
+              </div>
+            </>
+          )}
 
           {error && (
             <div
@@ -81,16 +140,16 @@ export function AuthView({ onAuthenticated }: Props) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                padding: '9px 12px',
-                borderRadius: 'var(--radius-sm)',
+                padding: '9px 14px',
+                borderRadius: 12,
                 background: 'var(--error-bg)',
                 color: '#fca5a5',
                 fontSize: 12.5,
-                marginBottom: 14,
+                marginBottom: 12,
               }}
               role="alert"
             >
-              <AlertCircle size={15} />
+              <AlertCircle size={15} style={{ flexShrink: 0 }} />
               <span>{error}</span>
             </div>
           )}
@@ -101,111 +160,180 @@ export function AuthView({ onAuthenticated }: Props) {
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
-                padding: '9px 12px',
-                borderRadius: 'var(--radius-sm)',
+                padding: '9px 14px',
+                borderRadius: 12,
                 background: 'var(--success-bg)',
                 color: '#86efac',
                 fontSize: 12.5,
-                marginBottom: 14,
+                marginBottom: 12,
               }}
               role="status"
             >
-              <CheckCircle2 size={15} />
+              <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
               <span>{notice}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {mode === 'signup' && (
               <div className="morf-field">
-                <label className="morf-label" htmlFor="auth-name">
-                  Developer name
+                <label className="morf-auth-label" htmlFor="auth-name">
+                  Full name
                 </label>
                 <input
                   id="auth-name"
-                  className="morf-input"
+                  className="morf-auth-input"
+                  placeholder=""
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  autoComplete="name"
                 />
               </div>
             )}
 
             <div className="morf-field">
-              <label className="morf-label" htmlFor="auth-email">
+              <label className="morf-auth-label" htmlFor="auth-email">
                 Email
               </label>
               <input
                 id="auth-email"
                 type="email"
-                className="morf-input"
+                className="morf-auth-input"
+                placeholder=""
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
               />
             </div>
 
             {mode !== 'recover' && (
               <div className="morf-field">
-                <label className="morf-label" htmlFor="auth-password">
+                <label className="morf-auth-label" htmlFor="auth-password">
                   Password
                 </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  className="morf-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    className="morf-auth-input"
+                    style={{ paddingRight: 42 }}
+                    placeholder=""
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: 12,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'transparent',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      padding: 4,
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary" style={{ marginTop: 4 }}>
+            <button type="submit" className="btn btn-primary morf-auth-submit">
               {mode === 'login'
-                ? 'Continue to Dashboard'
+                ? 'Log in'
                 : mode === 'signup'
-                  ? 'Create Demo Account'
-                  : 'Send Recovery Link'}
-              <ArrowRight size={15} />
+                  ? 'Start'
+                  : 'Send recovery link'}
             </button>
           </form>
 
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              marginTop: 18,
-              paddingTop: 14,
-              borderTop: '1px solid var(--border-subtle)',
-              fontSize: 12,
-              color: 'var(--text-muted)',
-            }}
-          >
-            {mode !== 'login' ? (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setMode('login')}
-              >
-                Back to sign in
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setMode('signup')}
-              >
-                Create account
-              </button>
+          <div className="morf-auth-footer">
+            {mode === 'login' && (
+              <>
+                <div>
+                  Don&apos;t have an account?{' '}
+                  <button
+                    type="button"
+                    className="morf-auth-link"
+                    onClick={() => switchMode('signup')}
+                  >
+                    Sign up
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="morf-auth-link"
+                  style={{ color: 'var(--text-muted)', fontWeight: 400 }}
+                  onClick={() => switchMode('recover')}
+                >
+                  Forgot password?
+                </button>
+              </>
             )}
 
-            {mode !== 'recover' && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setMode('recover')}
-              >
-                Forgot password?
-              </button>
+            {mode === 'signup' && (
+              <div>
+                Already have an account?{' '}
+                <button
+                  type="button"
+                  className="morf-auth-link"
+                  onClick={() => switchMode('login')}
+                >
+                  Log in
+                </button>
+              </div>
             )}
+
+            {mode === 'recover' && (
+              <div>
+                Remember your password?{' '}
+                <button
+                  type="button"
+                  className="morf-auth-link"
+                  onClick={() => switchMode('login')}
+                >
+                  Log in
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column: Visual Showcase Panel */}
+        <div className="morf-auth-visual-col" aria-hidden="true">
+          <div className="morf-auth-grid-bg" />
+
+          <div className="morf-auth-callout" style={{ top: '20%', left: '12%' }}>
+            <span className="morf-auth-callout-icon">
+              <FolderGit2 size={14} />
+            </span>
+            <div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Connected Repository</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Nestwell · Next.js 16</div>
+            </div>
+          </div>
+
+          <div className="morf-auth-callout" style={{ top: '46%', right: '10%', maxWidth: 230 }}>
+            <span className="morf-auth-callout-icon" style={{ color: 'var(--accent-hover)' }}>
+              <Sparkles size={14} />
+            </span>
+            <div>
+              <div style={{ fontSize: 12.5, fontWeight: 600 }}>Hero updated</div>
+              <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                Preserved layout &amp; typography
+              </div>
+            </div>
+          </div>
+
+          <div className="morf-auth-pill-bottom">
+            Describe the change. See the result. Deploy when ready.
           </div>
         </div>
       </div>
