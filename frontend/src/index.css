@@ -8,10 +8,10 @@
   --text-primary: #fafafa;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
-  --accent: #8b5cf6;
-  --accent-hover: #a78bfa;
-  --accent-subtle: rgba(139, 92, 246, 0.14);
-  --accent-border: rgba(139, 92, 246, 0.35);
+  --accent: #f4f4f5;
+  --accent-hover: #ffffff;
+  --accent-subtle: #202023;
+  --accent-border: #343438;
 
   --success: #22c55e;
   --success-bg: rgba(34, 197, 94, 0.12);
@@ -721,6 +721,109 @@ a {
   overflow: hidden;
   transition: width 0.2s ease;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* ChatGPT-like editor conversation and anchored prompt composer */
+.morf-chat-panel { background: #080808; }
+.morf-workspace-header, .morf-preview-toolbar { background: #090909; }
+.morf-conversation {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 22px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  scroll-behavior: smooth;
+}
+.morf-message { display: flex; align-items: flex-start; gap: 10px; max-width: 100%; font-size: 13px; line-height: 1.65; }
+.morf-message.is-user { align-self: flex-end; max-width: 88%; }
+.morf-message-body { min-width: 0; }
+.morf-message-body p { margin: 0; white-space: pre-wrap; color: #e7e7e7; }
+.morf-message.is-user .morf-message-body { padding: 10px 14px; border-radius: 18px; background: #252525; border: 1px solid #303030; }
+.morf-message.has-error .morf-message-body p { color: #ffb4ad; }
+.morf-assistant-mark, .morf-message-mark {
+  flex: 0 0 23px; width: 23px; height: 23px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #f1f1f1; color: #090909; font-weight: 750; font-size: 14px; letter-spacing: -0.08em;
+}
+.morf-chat-title { display: flex; flex-direction: column; gap: 1px; }
+.morf-chat-title strong { font-size: 13px; line-height: 1.2; }
+.morf-chat-title span { font-size: 11px; color: var(--text-muted); }
+.morf-message-file { margin-top: 9px; padding-top: 8px; border-top: 1px solid #292929; display: flex; justify-content: space-between; gap: 10px; font-size: 11px; }
+.morf-message-file span:last-child { color: #a1a1aa; }
+.morf-thinking { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; color: #aaa; font-size: 12px; }
+.morf-thinking-dot { width: 7px; height: 7px; border-radius: 99px; background: #dedede; animation: morf-pulse 1s ease-in-out infinite alternate; }
+@keyframes morf-pulse { to { opacity: .24; transform: scale(.75); } }
+.morf-suggestions { flex-shrink: 0; padding: 8px 16px 10px; display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
+.morf-suggestions::-webkit-scrollbar { display: none; }
+.morf-suggestion-chip { flex-shrink: 0; border-radius: 999px; padding: 6px 10px; font-size: 11px; color: #c8c8c8; background: #121212; border-color: #303030; }
+.morf-suggestion-chip:hover { background: #202020; border-color: #4a4a4a; color: #fff; }
+.morf-composer-wrap { position: sticky; bottom: 0; z-index: 3; flex-shrink: 0; padding: 10px 16px max(14px, env(safe-area-inset-bottom)); display: flex; gap: 8px; background: linear-gradient(180deg, rgba(8,8,8,.92), #080808 16%); border-top: 1px solid #1d1d1d; }
+.morf-composer-wrap .morf-input { min-width: 0; min-height: 44px; border-radius: 14px; padding: 10px 14px; background: #151515; border-color: #303030; }
+.morf-composer-wrap .morf-input:focus { border-color: #5a5a5a; box-shadow: 0 0 0 3px rgba(255,255,255,.05); }
+.morf-composer-wrap .btn-primary { width: 44px; height: 44px; flex-shrink: 0; border-radius: 14px; color: #111; background: #f1f1f1; }
+.morf-composer-wrap .btn-primary:disabled { color: #777; background: #252525; }
+.morf-brand-letter { font-weight: 800; font-size: 15px; letter-spacing: -0.1em; }
+.morf-auth-initial { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; border-radius: 5px; background: #f2f2f2; color: #101010; font-size: 12px; font-weight: 800; letter-spacing: -.1em; }
+
+/* Generic website prototype. It is a design sketch, not the connected repository build. */
+.prototype-site { min-height: 100%; color: #191919; background: #fff; font-family: var(--font-sans); }
+.prototype-nav { z-index: 5; top: 0; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 0 clamp(20px, 4vw, 52px); border-bottom: 1px solid #e8e7e3; background: rgba(255,255,255,.96); }
+.prototype-brand { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 650; }
+.prototype-brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: #151515; color: white; border-radius: 8px; font-size: 12px; }
+.prototype-nav nav { display: flex; gap: 28px; font-size: 12px; color: #666; }
+.prototype-nav-cta { border: 1px solid #d9d9d6; background: #fff; color: #161616; border-radius: 999px; padding: 8px 13px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.prototype-hero { position: relative; overflow: hidden; min-height: 370px; padding-block: clamp(44px, 7vw, 90px); transition: background .2s ease, color .2s ease; }
+.prototype-hero > *:not(.prototype-orbit) { position: relative; z-index: 1; }
+.prototype-kicker, .prototype-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.prototype-kicker { opacity: .76; text-transform: uppercase; }
+.prototype-kicker span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.prototype-hero h1 { max-width: 760px; margin: 24px 0 12px; font-size: clamp(36px, 6vw, 72px); line-height: .98; letter-spacing: -.065em; }
+.prototype-hero p { max-width: 480px; margin: 0; color: inherit; opacity: .72; font-size: 14px; line-height: 1.7; }
+.prototype-actions { display: flex; align-items: center; gap: 17px; flex-wrap: wrap; margin-top: 24px; }
+.prototype-actions button { border: 0; border-radius: 999px; padding: 11px 16px; color: white; font-size: 12px; font-weight: 650; cursor: pointer; }
+.prototype-actions button span { margin-left: 9px; }
+.prototype-actions > span { font-size: 11px; opacity: .65; }
+.prototype-orbit { position: absolute; right: 9%; top: 17%; width: clamp(120px, 21vw, 260px); aspect-ratio: 1; border: 1px solid currentColor; opacity: .14; border-radius: 50%; display: grid; place-items: center; transform: rotate(-18deg); }
+.prototype-orbit::before, .prototype-orbit::after { content: ''; position: absolute; inset: 13%; border: 1px solid currentColor; border-radius: 50%; }
+.prototype-orbit::after { inset: 28%; }
+.prototype-orbit-inner { font-size: 50px; font-weight: 700; letter-spacing: -.1em; }
+.prototype-features { padding-block: clamp(38px, 6vw, 72px); }
+.prototype-section-heading { display: flex; justify-content: space-between; gap: 26px; align-items: end; margin-bottom: 24px; }
+.prototype-section-heading h2 { margin: 10px 0 0; font-size: clamp(25px, 3.4vw, 42px); line-height: 1.04; letter-spacing: -.055em; }
+.prototype-section-heading > p { max-width: 300px; margin: 0 0 3px; color: #777; font-size: 12px; line-height: 1.7; }
+.prototype-feature-grid { display: grid; }
+.prototype-feature-grid article { min-height: 180px; padding: 18px; border: 1px solid #e6e5e1; border-radius: 13px; background: #fff; }
+.prototype-feature-grid article > span { color: #8b8b86; font-family: var(--font-mono); font-size: 10px; }
+.prototype-feature-grid h3 { margin: 26px 0 7px; font-size: 16px; letter-spacing: -.03em; }
+.prototype-feature-grid p { margin: 0; min-height: 42px; color: #777; font-size: 11px; line-height: 1.6; }
+.prototype-feature-grid a { display: inline-block; margin-top: 17px; font-size: 10px; font-weight: 650; }
+.prototype-feature-grid a span { margin-left: 5px; }
+.prototype-quote { padding-block: 32px; background: #f4f3f0; }
+.prototype-quote > p { max-width: 770px; margin: 18px 0; font-size: clamp(21px, 3vw, 36px); line-height: 1.2; letter-spacing: -.04em; }
+.prototype-quote > span:last-child { font-size: 11px; color: #73736e; }
+.prototype-footer { min-height: 64px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-top: 1px solid #e8e7e3; font-size: 10px; color: #777; }
+.prototype-footer > span:first-child { color: #171717; font-weight: 650; }
+.prototype-toast { position: sticky; bottom: 14px; z-index: 8; width: fit-content; max-width: calc(100% - 28px); margin: -58px 14px 14px auto; padding: 11px 14px; display: flex; align-items: center; gap: 9px; border: 1px solid #dededb; border-radius: 12px; background: #fff; box-shadow: 0 10px 28px #0002; color: #333; font-size: 11px; }
+.prototype-toast > span { color: #347458; font-weight: 700; }
+.prototype-toast button { margin-left: 10px; border: 0; background: transparent; font-size: 18px; cursor: pointer; }
+.morf-diff-view { min-height: 100%; padding: clamp(20px, 4vw, 44px); background: #0c0c0d; color: #eee; }
+.morf-diff-heading h2 { margin: 10px 0 8px; font-size: 25px; letter-spacing: -.04em; }
+.morf-diff-heading p { max-width: 560px; margin: 0; color: #999; font-size: 12px; line-height: 1.6; }
+.morf-diff-files { display: flex; flex-wrap: wrap; gap: 7px; margin: 20px 0 10px; }
+.morf-diff-files span { padding: 5px 9px; border: 1px solid #303033; border-radius: 7px; color: #d2d2d4; font-family: var(--font-mono); font-size: 10px; }
+.morf-diff-view pre { margin-top: 12px; max-height: calc(100vh - 260px); overflow: auto; padding: 16px; border: 1px solid #29292c; border-radius: 12px; background: #111113; color: #c7e8cf; font: 11px/1.65 var(--font-mono); white-space: pre-wrap; }
+
+@media (max-width: 768px) {
+  .morf-workspace-header { height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 9px; }
+  .morf-workspace-header > div { min-width: 0; flex-wrap: wrap; }
+  .morf-suggestions { padding-inline: 10px; }
+  .morf-composer-wrap { padding-inline: 10px; }
+  .prototype-nav nav { gap: 12px; }
+  .prototype-section-heading { align-items: start; flex-direction: column; }
+  .prototype-footer { align-items: start; flex-direction: column; justify-content: center; padding-block: 14px; }
+  .prototype-orbit { right: -15%; opacity: .1; }
 }
 
 /* Mobile Sidebar Toggle */

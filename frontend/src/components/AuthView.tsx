@@ -6,9 +6,7 @@ import {
   EyeOff,
   FolderGit2,
   Globe,
-  Layers,
   Loader2,
-  Sparkles,
 } from 'lucide-react'
 import { authApi, setStoredToken } from '../lib/api'
 
@@ -108,7 +106,7 @@ export function AuthView({ onAuthenticated }: Props) {
             }}
           >
             <span className="morf-brand-mark" style={{ width: 22, height: 22 }}>
-              <Layers size={13} />
+              m
             </span>
             <span style={{ fontSize: 16, fontWeight: 600, letterSpacing: '-0.02em' }}>Morf</span>
           </div>
@@ -356,24 +354,24 @@ export function AuthView({ onAuthenticated }: Props) {
             </span>
             <div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Connected Repository</div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>Nestwell · Next.js 16</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Sample project · Next.js</div>
             </div>
           </div>
 
           <div className="morf-auth-callout" style={{ top: '46%', right: '10%', maxWidth: 230 }}>
             <span className="morf-auth-callout-icon" style={{ color: 'var(--accent-hover)' }}>
-              <Sparkles size={14} />
+              <span className="morf-auth-initial">m</span>
             </span>
             <div>
-              <div style={{ fontSize: 12.5, fontWeight: 600 }}>Hero updated</div>
+              <div style={{ fontSize: 12.5, fontWeight: 600 }}>A clean little change</div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                Preserved layout &amp; typography
+                Ready to inspect in the diff
               </div>
             </div>
           </div>
 
           <div className="morf-auth-pill-bottom">
-            Describe the change. See the result. Deploy when ready.
+            Make a change. Check the diff. Push a preview when it feels right.
           </div>
         </div>
       </div>

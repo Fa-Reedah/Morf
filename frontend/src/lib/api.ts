@@ -172,6 +172,10 @@ export const aiApi = {
       `/api/websites/${websiteId}/preview/reset`,
       { method: 'POST' },
     ),
+  previewDiff: (websiteId: string) =>
+    request<{ website_id: string; preview_branch: string; unpublished_changes: number; diff: string }>(
+      `/api/websites/${websiteId}/preview/diff`,
+    ),
 }
 
 export const deployApi = {
@@ -182,7 +186,7 @@ export const deployApi = {
       version_ref: string
       pushed_to_remote: boolean
       message: string
-      deployed_at: string
+      completed_at: string
     }>(`/api/websites/${websiteId}/deploy`, {
       method: 'POST',
       body: JSON.stringify({ confirm_reviewed: confirmReviewed, commit_message: commitMessage }),

@@ -15,7 +15,6 @@ import {
   Pencil,
   Plus,
   Settings,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -137,6 +136,7 @@ export function App() {
     instruction: string,
     summary: string,
     skipActivityAppend = false,
+    resetPreview = false,
   ) => {
     const target = websites.find((w) => w.id === websiteId)
     if (!target) return
@@ -148,13 +148,13 @@ export function App() {
               ...w,
               overrides: nextOverrides,
               lastEdited: 'Just now',
-              unpublishedChanges: w.unpublishedChanges + 1,
+              unpublishedChanges: resetPreview ? 0 : w.unpublishedChanges + 1,
             }
           : w,
       ),
     )
 
-    if (skipActivityAppend) {
+    if (skipActivityAppend || resetPreview) {
       void syncFromBackend()
       return
     }
@@ -169,42 +169,6 @@ export function App() {
       changeStatus: 'Applied to preview',
       deploymentStatus: 'Preview only',
       versionRef: `draft-${Math.floor(100 + Math.random() * 899)}`,
-      source: target.provider,
-    }
-    setActivity((prev) => [newItem, ...prev])
-  }
-
-  const handleDeployWebsite = (websiteId: string, skipActivityAppend = false) => {
-    const target = websites.find((w) => w.id === websiteId)
-    if (!target) return
-
-    setWebsites((prev) =>
-      prev.map((w) =>
-        w.id === websiteId
-          ? {
-              ...w,
-              unpublishedChanges: 0,
-              lastDeployed: 'Just now',
-            }
-          : w,
-      ),
-    )
-
-    if (skipActivityAppend) {
-      void syncFromBackend()
-      return
-    }
-
-    const newItem: ActivityItem = {
-      id: `act-dep-${Date.now()}`,
-      websiteId,
-      websiteName: target.name,
-      instruction: 'Published reviewed preview changes',
-      summary: `Simulated deployment via ${target.provider}`,
-      timestamp: 'Just now',
-      changeStatus: 'Deployed',
-      deploymentStatus: 'Published',
-      versionRef: `v1.${Math.floor(4 + Math.random() * 5)}.${Math.floor(Math.random() * 9)}`,
       source: target.provider,
     }
     setActivity((prev) => [newItem, ...prev])
@@ -230,7 +194,7 @@ export function App() {
         onSelectWebsite={(id) => setEditingSiteId(id)}
         onBack={() => setEditingSiteId(null)}
         onApplyEdit={handleApplyEdit}
-        onDeployWebsite={handleDeployWebsite}
+        onRefreshData={() => void syncFromBackend()}
       />
     )
   }
@@ -301,7 +265,7 @@ export function App() {
             <div className="morf-avatar">{user.name.slice(0, 1).toUpperCase()}</div>
             <div className="morf-user-meta">
               <div className="morf-user-name">{user.name}</div>
-              <div className="morf-user-role">Frontend Demo</div>
+              <div className="morf-user-role">Morf workspace</div>
             </div>
           </div>
           <button
@@ -327,7 +291,7 @@ export function App() {
               <div>
                 <h1 className="morf-welcome-title">Welcome back, {user.name}.</h1>
                 <p className="morf-welcome-subtitle">
-                  Here&apos;s your connected websites and AI editing activity at a glance.
+                  Your sites, their drafts, and the last thing you tuned up.
                 </p>
               </div>
 
@@ -403,7 +367,7 @@ export function App() {
 
                 {activity.length === 0 ? (
                   <p style={{ margin: '18px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>
-                    No recent modifications yet. Open a website in the AI Editor to start.
+                    Quiet in here. Open a site and give one little thing a nudge.
                   </p>
                 ) : (
                   <div className="morf-activity-list">
@@ -438,8 +402,8 @@ export function App() {
                     color: 'var(--text-muted)',
                   }}
                 >
-                  Link a GitHub repository or hosting project to inspect components, describe
-                  changes in plain English, and preview edits before deploying.
+                  Link a GitHub repository or hosting project, ask for a change in plain English,
+                  then inspect the exact files Morf touched before you push a preview branch.
                 </p>
                 <button
                   type="button"
@@ -510,8 +474,7 @@ export function App() {
                       style={{ width: '100%' }}
                       onClick={() => setEditingSiteId(site.id)}
                     >
-                      <Sparkles size={14} color="var(--accent)" />
-                      Open AI Editor
+                      Open Morf editor <span aria-hidden="true">↗</span>
                     </button>
                   </article>
                 ))}
@@ -527,7 +490,7 @@ export function App() {
               <div>
                 <h1 className="morf-welcome-title">My Websites</h1>
                 <p className="morf-welcome-subtitle">
-                  Manage connected repositories, preview states, and open the AI editing workspace.
+                  Pick a project, try a design direction, and keep an eye on the real code changes.
                 </p>
               </div>
               <button
@@ -628,7 +591,7 @@ export function App() {
               <div>
                 <h1 className="morf-welcome-title">Activity &amp; Change History</h1>
                 <p className="morf-welcome-subtitle">
-                  Inspect previous AI instructions, preview updates, and deployment statuses.
+                  Follow each request, file update, and preview branch push.
                 </p>
               </div>
             </header>

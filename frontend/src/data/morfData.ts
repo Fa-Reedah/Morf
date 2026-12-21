@@ -30,7 +30,7 @@ export type ActivityItem = {
   instruction: string
   summary: string
   timestamp: string
-  changeStatus: 'Applied to preview' | 'Deployed' | 'Failed'
+  changeStatus: 'Applied to preview' | 'Deployed' | 'Pushed' | 'Failed' | 'Connected'
   deploymentStatus: 'Published' | 'Preview only' | 'Reverted'
   versionRef: string
   source: ConnectionProvider
@@ -156,12 +156,12 @@ export const INITIAL_ACTIVITY: ActivityItem[] = [
 ]
 
 export const SUGGESTED_PROMPTS = [
-  'Change the hero background to dark blue',
-  'Replace the current headline with a shorter version',
-  'Make the navigation bar sticky',
-  'Increase spacing between cards',
-  'Change the primary button colour to violet',
-  'Remove the testimonials section',
+  'Give the hero more drama',
+  'Make the headline punchier',
+  'Make the nav stick around',
+  'Add a little breathing room',
+  'Try a brighter button colour',
+  'Give the testimonials a break',
 ]
 
 export function formatRelativeTime(isoDate: string | null | undefined): string {

@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   ExternalLink,
-  Layers,
   Loader2,
   Maximize2,
   Minimize2,
@@ -15,14 +14,13 @@ import {
   RotateCcw,
   Send,
   Smartphone,
-  Sparkles,
   Tablet,
   X,
 } from 'lucide-react'
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
-import { DEFAULT_OVERRIDES, SUGGESTED_PROMPTS } from '../data/morfData'
+import { DEFAULT_OVERRIDES } from '../data/morfData'
 import { aiApi, deployApi, getStoredToken } from '../lib/api'
-import { NestwellPreview } from './NestwellPreview'
+import { WebsitePrototype } from './WebsitePrototype'
 
 type Props = {
   websites: ConnectedWebsite[]
@@ -35,8 +33,9 @@ type Props = {
     instruction: string,
     summary: string,
     skipActivityAppend?: boolean,
+    resetPreview?: boolean,
   ) => void
-  onDeployWebsite: (websiteId: string, skipActivityAppend?: boolean) => void
+  onRefreshData: () => void
 }
 
 function interpretPreviewOverrides(
@@ -51,12 +50,12 @@ function interpretPreviewOverrides(
 } {
   const q = prompt.toLowerCase()
 
-  if (q.includes('dark blue') || (q.includes('hero') && q.includes('blue'))) {
+  if (q.includes('dark blue') || (q.includes('hero') && (q.includes('blue') || q.includes('drama')))) {
     return {
       next: { ...current, heroBg: 'dark-blue' },
       reply:
-        'Updated the hero section background to deep navy (#14263F) and adjusted foreground text contrast for readability while preserving the search bar layout.',
-      targetFile: 'app/globals.css',
+        'Gave the hero a deep navy background and tuned the text contrast so the headline stays easy to read.',
+      targetFile: 'src/styles/hero.css',
       summary: 'Changed hero background to dark blue (#14263F)',
       status: 'applied',
     }
@@ -64,16 +63,20 @@ function interpretPreviewOverrides(
 
   if (q.includes('shorter') || q.includes('headline')) {
     return {
-      next: { ...current, headline: 'Find a home you love.' },
+      next: { ...current, headline: 'Big ideas, made simple.' },
       reply:
-        'Replaced the hero headline with a shorter version ("Find a home you love.") while keeping the existing typography scale and subheading.',
-      targetFile: 'components/nestwell-home.tsx',
+        'Trimmed the headline to “Big ideas, made simple.” The page keeps its existing rhythm and supporting copy.',
+      targetFile: 'src/pages/home.tsx',
       summary: 'Shortened hero headline copy',
       status: 'applied',
     }
   }
 
-  if (q.includes('sticky') || (q.includes('nav') && !q.includes('remove'))) {
+  if (q.includes('not sticky') || q.includes('stop sticking') || q.includes('un-stick')) {
+    return { next: { ...current, stickyNav: false }, reply: 'The navigation will scroll with the page again.', targetFile: 'src/styles/navigation.css', summary: 'Turned off sticky navigation', status: 'applied' }
+  }
+
+  if (q.includes('sticky') || q.includes('stick around') || (q.includes('nav') && !q.includes('remove'))) {
     return {
       next: { ...current, stickyNav: true },
       reply:
@@ -84,13 +87,13 @@ function interpretPreviewOverrides(
     }
   }
 
-  if (q.includes('spacing') || q.includes('gap') || q.includes('card')) {
+  if (q.includes('spacing') || q.includes('gap') || q.includes('card') || q.includes('breathing room')) {
     return {
       next: { ...current, cardGap: 'relaxed' },
       reply:
-        'Increased the grid gap between listing cards from 14px to 26px across desktop and tablet breakpoints.',
+        'Added more breathing room between the feature cards on wide and mid-sized screens.',
       targetFile: 'app/globals.css',
-      summary: 'Increased spacing between listing cards',
+      summary: 'Added breathing room between feature cards',
       status: 'applied',
     }
   }
@@ -99,19 +102,19 @@ function interpretPreviewOverrides(
     return {
       next: { ...current, primaryBtnColor: 'violet' },
       reply:
-        'Updated primary action buttons and active filter pills to electric violet (#8B5CF6) while keeping secondary surfaces unchanged.',
-      targetFile: 'app/globals.css',
-      summary: 'Changed primary button colour to violet (#8B5CF6)',
+        'Switched the main call-to-action to a brighter violet and left the quieter controls alone.',
+      targetFile: 'src/styles/tokens.css',
+      summary: 'Changed primary button colour to violet',
       status: 'applied',
     }
   }
 
-  if (q.includes('remove') && q.includes('testimonial')) {
+  if ((q.includes('remove') || q.includes('break')) && q.includes('testimonial')) {
     return {
       next: { ...current, showTestimonials: false },
       reply:
         'Removed the testimonials section from the landing page layout. All other sections remain untouched.',
-      targetFile: 'components/nestwell-home.tsx',
+      targetFile: 'src/components/testimonial-section.tsx',
       summary: 'Removed testimonials section',
       status: 'applied',
     }
@@ -121,7 +124,7 @@ function interpretPreviewOverrides(
     return {
       next: { ...current, showTestimonials: true },
       reply: 'Restored the client testimonials section below the featured listings.',
-      targetFile: 'components/nestwell-home.tsx',
+      targetFile: 'src/components/testimonial-section.tsx',
       summary: 'Restored testimonials section',
       status: 'applied',
     }
@@ -129,7 +132,7 @@ function interpretPreviewOverrides(
 
   return {
     reply:
-      'That instruction is slightly ambiguous. Specify which section or style you want to update (for example: hero background, headline copy, sticky navigation, card spacing, or primary button colour) so unrelated sections are preserved.',
+      'I’m not sure which part you mean yet. Point me to a section or describe the vibe you want, and I’ll take another pass.',
     status: 'clarification',
   }
 }
@@ -140,11 +143,11 @@ export function AIWorkspace({
   onSelectWebsite,
   onBack,
   onApplyEdit,
-  onDeployWebsite,
+  onRefreshData,
 }: Props) {
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
   const [chatLayout, setChatLayout] = useState<'normal' | 'expanded' | 'collapsed'>('normal')
-  const [previewMode, setPreviewMode] = useState<'live' | 'sandbox'>('live')
+  const [previewMode, setPreviewMode] = useState<'live' | 'sandbox' | 'changes'>('sandbox')
   const [iframeKey, setIframeKey] = useState(0)
   const [input, setInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
@@ -154,6 +157,8 @@ export function AIWorkspace({
   const [deployError, setDeployError] = useState('')
   const [deployMessage, setDeployMessage] = useState('')
   const [messagesBySite, setMessagesBySite] = useState<Record<string, ChatMessage[]>>({})
+  const [latestChangedFiles, setLatestChangedFiles] = useState<string[]>([])
+  const [previewDiff, setPreviewDiff] = useState('')
   const msgCounter = useRef(0)
 
   const nextId = (prefix: string) => {
@@ -164,9 +169,11 @@ export function AIWorkspace({
   useEffect(() => {
     if (!getStoredToken()) return
     let cancelled = false
-    aiApi
-      .chatHistory(selectedWebsite.id)
-      .then((history) => {
+    Promise.all([aiApi.chatHistory(selectedWebsite.id), aiApi.previewDiff(selectedWebsite.id)])
+      .then(([history, diff]) => {
+        if (cancelled) return
+        setPreviewDiff(diff.diff)
+        setLatestChangedFiles(Array.from(diff.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1]))
         if (cancelled || history.length === 0) return
         setMessagesBySite((prev) => ({
           ...prev,
@@ -180,9 +187,7 @@ export function AIWorkspace({
           })),
         }))
       })
-      .catch(() => {
-        // Keep default welcome message if history fetch fails
-      })
+      .catch(() => {})
     return () => {
       cancelled = true
     }
@@ -192,7 +197,7 @@ export function AIWorkspace({
     {
       id: 'welcome-msg',
       role: 'assistant',
-      content: `Connected to ${selectedWebsite.name} (${selectedWebsite.repoOrSource}). Describe a visual or content change below to preview it before deploying.`,
+      content: `Hey, I’m Morf. I’ve got ${selectedWebsite.name} open. Tell me what feels a little off, and we’ll tune it together.`,
       timestamp: 'Session ready',
     },
   ]
@@ -215,9 +220,10 @@ export function AIWorkspace({
     setInput('')
     setIsProcessing(true)
 
+    const hasBackend = Boolean(getStoredToken())
     const previewGuess = interpretPreviewOverrides(trimmed, selectedWebsite.overrides)
 
-    if (getStoredToken()) {
+    if (hasBackend) {
       try {
         const res = await aiApi.submitEdit(selectedWebsite.id, trimmed)
         const aiMsg: ChatMessage = {
@@ -230,11 +236,17 @@ export function AIWorkspace({
         }
 
         if (res.assistant_message.status === 'applied') {
+          setLatestChangedFiles(res.changed_files)
+          setPreviewDiff('Loading current diff…')
+          aiApi.previewDiff(selectedWebsite.id).then((result) => setPreviewDiff(result.diff)).catch(() => {})
+          setPreviewMode('changes')
           onApplyEdit(
             selectedWebsite.id,
-            previewGuess.next ?? selectedWebsite.overrides,
+            selectedWebsite.overrides,
             trimmed,
-            res.assistant_message.content,
+            res.changed_files.length
+              ? `Updated ${res.changed_files.length} file${res.changed_files.length === 1 ? '' : 's'} in your preview branch.`
+              : res.assistant_message.content,
             true,
           )
         }
@@ -271,7 +283,7 @@ export function AIWorkspace({
         role: 'assistant',
         content: previewGuess.reply,
         timestamp: 'Just now',
-        targetFile: previewGuess.targetFile,
+        targetFile: undefined,
         status: previewGuess.status,
       }
 
@@ -298,16 +310,26 @@ export function AIWorkspace({
       try {
         await aiApi.resetPreview(selectedWebsite.id)
       } catch {
-        // Ignore reset error
+        setMessagesBySite((prev) => ({
+          ...prev,
+          [selectedWebsite.id]: [...(prev[selectedWebsite.id] ?? messages), {
+            id: nextId('e'), role: 'assistant', content: 'I couldn’t reset the preview. Your current files are still there, so nothing was cleared.', timestamp: 'Error', status: 'error',
+          }],
+        }))
+        return
       }
     }
     onApplyEdit(
       selectedWebsite.id,
       { ...DEFAULT_OVERRIDES },
       'Reset preview to original baseline',
-      'Restored original website styles and copy',
+      'Restored the original prototype settings.',
       Boolean(getStoredToken()),
+      true,
     )
+    setLatestChangedFiles([])
+    setPreviewDiff('')
+    setPreviewMode('sandbox')
   }
 
   const handleConfirmDeploy = async () => {
@@ -318,7 +340,7 @@ export function AIWorkspace({
       try {
         const res = await deployApi.deploy(selectedWebsite.id, true)
         setDeployMessage(res.message)
-        onDeployWebsite(selectedWebsite.id, true)
+        if (res.status === 'preview_pushed') onRefreshData()
         setDeployState('done')
       } catch (err) {
         setDeployError(err instanceof Error ? err.message : 'Deployment failed.')
@@ -328,8 +350,7 @@ export function AIWorkspace({
     }
 
     setTimeout(() => {
-      setDeployMessage(`${selectedWebsite.name} is marked as published in this demo session.`)
-      onDeployWebsite(selectedWebsite.id)
+      setDeployMessage('This is a demo preview. No changes were pushed or published.')
       setDeployState('done')
     }, 800)
   }
@@ -350,9 +371,7 @@ export function AIWorkspace({
           <div style={{ width: 1, height: 20, background: 'var(--border-subtle)' }} />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="morf-brand-mark" style={{ width: 22, height: 22 }}>
-              <Layers size={13} />
-            </span>
+            <span className="morf-brand-mark morf-brand-letter" style={{ width: 22, height: 22 }}>m</span>
             <select
               aria-label="Select connected website"
               className="morf-select"
@@ -401,7 +420,8 @@ export function AIWorkspace({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={selectedWebsite.unpublishedChanges === 0}
+            disabled={selectedWebsite.unpublishedChanges === 0 || (Boolean(getStoredToken()) && selectedWebsite.provider !== 'GitHub')}
+            title={getStoredToken() && selectedWebsite.provider !== 'GitHub' ? `Live deployment is not connected for ${selectedWebsite.provider}.` : undefined}
             onClick={() => {
               setDeployState('confirm')
               setDeployError('')
@@ -409,7 +429,7 @@ export function AIWorkspace({
             }}
           >
             <Rocket size={14} />
-            Review &amp; Deploy
+            {getStoredToken() ? (selectedWebsite.provider === 'GitHub' ? 'Push preview branch' : 'Deployment unavailable') : 'Demo only'}
           </button>
         </div>
       </header>
@@ -437,8 +457,8 @@ export function AIWorkspace({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Sparkles size={15} color="var(--accent)" />
-              <span style={{ fontSize: 13, fontWeight: 600 }}>AI Editor</span>
+              <span className="morf-assistant-mark" aria-hidden="true">m</span>
+              <div className="morf-chat-title"><strong>Morf</strong><span>Let’s make this feel right.</span></div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <button
@@ -474,99 +494,41 @@ export function AIWorkspace({
           </div>
 
           {/* Conversation History */}
-          <div
-            style={{
-              flex: 1,
-              overflowY: 'auto',
-              padding: 16,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
-          >
+          <div className="morf-conversation" aria-live="polite">
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                style={{
-                  alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                  maxWidth: '92%',
-                  padding: '10px 13px',
-                  borderRadius: 'var(--radius-md)',
-                  background:
-                    msg.status === 'error'
-                      ? 'var(--error-bg)'
-                      : msg.role === 'user'
-                        ? 'var(--accent-subtle)'
-                        : 'var(--bg-surface)',
-                  border:
-                    msg.status === 'error'
-                      ? '1px solid rgba(239, 68, 68, 0.35)'
-                      : msg.role === 'user'
-                        ? '1px solid var(--accent-border)'
-                        : '1px solid var(--border-subtle)',
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                }}
+                className={`morf-message is-${msg.role} ${msg.status === 'error' ? 'has-error' : ''}`}
               >
-                <p style={{ margin: 0, color: 'var(--text-primary)' }}>{msg.content}</p>
+                {msg.role === 'assistant' && <span className="morf-message-mark" aria-hidden="true">m</span>}
+                <div className="morf-message-body"><p>{msg.content}</p>
                 {msg.targetFile && (
-                  <div
-                    style={{
-                      marginTop: 8,
-                      paddingTop: 6,
-                      borderTop: '1px solid var(--border-subtle)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
+                  <div className="morf-message-file">
                     <span className="morf-mono" style={{ color: 'var(--accent-hover)' }}>
                       {msg.targetFile}
                     </span>
-                    <span style={{ fontSize: 11, color: 'var(--success)' }}>Preview updated</span>
+                    <span>File updated</span>
                   </div>
                 )}
+                </div>
               </div>
             ))}
 
             {isProcessing && (
-              <div
-                style={{
-                  alignSelf: 'flex-start',
-                  padding: '10px 13px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  fontSize: 12.5,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <Loader2 size={14} color="var(--accent)" style={{ animation: 'spin 1s linear infinite' }} />
-                Inspecting components &amp; applying change...
+              <div className="morf-thinking">
+                <span className="morf-thinking-dot" /> Looking through the files…
               </div>
             )}
           </div>
 
           {/* Suggested Prompts */}
-          <div
-            style={{
-              padding: '10px 16px',
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 6,
-            }}
-          >
-            {SUGGESTED_PROMPTS.slice(0, 4).map((prompt) => (
+          <div className="morf-suggestions" aria-label="Try a suggestion">
+            {['Give the hero more drama', 'Make the headline punchier', 'Add a little breathing room', 'Make the nav stick around'].map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 className="btn btn-secondary btn-sm"
-                style={{ fontSize: 11.5, padding: '4px 9px' }}
+                className="morf-suggestion-chip"
                 onClick={() => submitPrompt(prompt)}
                 disabled={isProcessing}
               >
@@ -581,16 +543,11 @@ export function AIWorkspace({
               e.preventDefault()
               submitPrompt(input)
             }}
-            style={{
-              padding: 14,
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'flex',
-              gap: 8,
-            }}
+            className="morf-composer-wrap"
           >
             <input
               className="morf-input"
-              placeholder="Describe the change you want..."
+              placeholder="What should we tune up?"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={isProcessing}
@@ -657,15 +614,24 @@ export function AIWorkspace({
                 className={`btn btn-sm ${previewMode === 'live' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('live')}
               >
-                Live URL
+                Live site
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('sandbox')}
               >
-                Sandbox
+                Prototype
               </button>
+              {getStoredToken() && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${previewMode === 'changes' ? 'btn-secondary' : 'btn-ghost'}`}
+                  onClick={() => setPreviewMode('changes')}
+                >
+                  Code diff
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -706,15 +672,29 @@ export function AIWorkspace({
                     background: '#ffffff',
                   }}
                 />
+              ) : previewMode === 'sandbox' ? (
+                <WebsitePrototype website={selectedWebsite} viewport={viewport} />
               ) : (
-                <NestwellPreview website={selectedWebsite} viewport={viewport} />
+                <div className="morf-diff-view">
+                  <div className="morf-diff-heading">
+                    <span className="prototype-eyebrow">REAL REPOSITORY CHANGES</span>
+                    <h2>Here’s what Morf changed.</h2>
+                    <p>The prototype is a design sketch. This diff shows the actual files edited in your preview branch.</p>
+                  </div>
+                  {latestChangedFiles.length > 0 && (
+                    <div className="morf-diff-files">
+                      {latestChangedFiles.map((file) => <span key={file}>{file}</span>)}
+                    </div>
+                  )}
+                  <pre>{previewDiff || 'No code changes yet. Ask Morf for an edit to see the patch here.'}</pre>
+                </div>
               )}
             </div>
           </div>
         </section>
       </div>
 
-      {/* Review & Deploy Modal */}
+      {/* Review and push modal */}
       {showDeployModal && (
         <div className="morf-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="deploy-title">
           <div className="morf-modal">
@@ -727,7 +707,7 @@ export function AIWorkspace({
               }}
             >
               <h2 id="deploy-title" style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
-                Review &amp; Deploy Changes
+                Review and push preview
               </h2>
               <button
                 type="button"
@@ -742,13 +722,11 @@ export function AIWorkspace({
             {deployState === 'confirm' && (
               <>
                 <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 14px' }}>
-                  You are about to publish{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
-                    {selectedWebsite.unpublishedChanges} preview{' '}
-                    {selectedWebsite.unpublishedChanges === 1 ? 'change' : 'changes'}
-                  </strong>{' '}
-                  for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong>{' '}
-                  via {selectedWebsite.provider}.
+                  {getStoredToken() ? (
+                    <>You are about to push <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.unpublishedChanges} preview {selectedWebsite.unpublishedChanges === 1 ? 'change' : 'changes'}</strong> for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong> to the {selectedWebsite.provider} preview branch. This does not publish the live site.</>
+                  ) : (
+                    <>Demo mode has <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.unpublishedChanges} preview {selectedWebsite.unpublishedChanges === 1 ? 'change' : 'changes'}</strong> for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong>. Nothing will be pushed or published.</>
+                  )}
                 </p>
 
                 <div
@@ -780,7 +758,7 @@ export function AIWorkspace({
                   </button>
                   <button type="button" className="btn btn-primary" onClick={handleConfirmDeploy}>
                     <Rocket size={14} />
-                    Confirm &amp; Deploy
+                    {getStoredToken() ? 'Push Preview Branch' : 'Done'}
                   </button>
                 </div>
               </>
@@ -794,10 +772,10 @@ export function AIWorkspace({
                   style={{ animation: 'spin 1s linear infinite', marginBottom: 12 }}
                 />
                 <p style={{ margin: '0 0 4px', fontWeight: 500 }}>
-                  Deploying via {selectedWebsite.provider}...
+                  Pushing the preview branch…
                 </p>
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-                  Validating changes and updating deployment status
+                  GitHub is receiving the preview branch. The live site stays as it is.
                 </p>
               </div>
             )}
@@ -820,7 +798,7 @@ export function AIWorkspace({
             {deployState === 'done' && (
               <div style={{ padding: '20px 8px', textAlign: 'center' }}>
                 <CheckCircle2 size={30} color="var(--success)" style={{ marginBottom: 10 }} />
-                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>Deployment complete</p>
+                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{getStoredToken() ? 'Preview branch pushed' : 'Demo preview only'}</p>
                 <p style={{ margin: '0 0 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>
                   {deployMessage}
                 </p>

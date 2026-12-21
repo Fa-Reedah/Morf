@@ -1,4 +1,7 @@
 from pathlib import Path
+import ipaddress
+import socket
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -33,23 +36,42 @@ def _normalize_url(url: str) -> str:
     return cleaned
 
 
-def _verify_url_reachable(url: str) -> None:
+def _validate_public_url(url: str) -> None:
+    parsed = urlsplit(url)
+    if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Enter a public HTTP or HTTPS website URL.')
     try:
-        with httpx.Client(timeout=5.0, follow_redirects=True) as client:
-            res = client.head(url)
-            if res.status_code == 405:
-                res = client.get(url)
+        addresses = {info[4][0] for info in socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == 'https' else 80), type=socket.SOCK_STREAM)}
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='That website host could not be resolved.') from exc
+    if not addresses or any(not ipaddress.ip_address(address).is_global for address in addresses):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='That URL resolves to a private or reserved network address.')
+
+
+def _verify_url_reachable(url: str) -> None:
+    current = url
+    try:
+        with httpx.Client(timeout=5.0, follow_redirects=False, trust_env=False) as client:
+            for _ in range(6):
+                _validate_public_url(current)
+                res = client.head(current)
+                if res.status_code == 405:
+                    res = client.get(current)
+                if res.is_redirect:
+                    location = res.headers.get('location')
+                    if not location:
+                        break
+                    current = urljoin(current, location)
+                    continue
+                if res.status_code >= 400:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f'{res.status_code}: That site is not reachable.')
+                return
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='That website redirects too many times.')
     except httpx.HTTPError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Couldn't find that site in this universe. Check the URL and make sure it's live.",
+            detail="Couldn't reach that site. Check the URL and make sure it's live.",
         ) from exc
-
-    if res.status_code >= 400:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"{res.status_code}: That site doesn't exist in this universe. Check the URL and try again.",
-        )
 
 
 def _get_owned_website(db: Session, user_id: str, website_id: str) -> ConnectedWebsite:

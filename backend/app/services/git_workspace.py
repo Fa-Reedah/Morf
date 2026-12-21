@@ -54,6 +54,8 @@ def clone_or_init_workspace(
                 repo.git.checkout('-b', preview_branch)
             else:
                 repo.git.checkout(preview_branch)
+            if 'morf/base' not in repo.heads:
+                repo.create_head('morf/base', repo.head.commit)
             return ws_dir, None
         except GitCommandError as exc:
             shutil.rmtree(ws_dir, ignore_errors=True)
@@ -68,6 +70,8 @@ def clone_or_init_workspace(
     repo.index.commit('Initial Morf sandbox commit')
     if preview_branch not in repo.heads:
         repo.git.checkout('-b', preview_branch)
+    if 'morf/base' not in repo.heads:
+        repo.create_head('morf/base', repo.head.commit)
     return ws_dir, warning
 
 

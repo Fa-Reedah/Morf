@@ -43,41 +43,38 @@ def deploy_website(
             detail='There are no unpublished preview changes to deploy.',
         )
 
-    pushed_to_remote = False
-    version_ref = site.preview_branch
-    deploy_note = 'Preview changes marked as published in local sandbox.'
+    if site.provider != 'GitHub':
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=f'Live deployment is not connected for {site.provider}.')
+    if not site.encrypted_token:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Connect a GitHub token with repository write access to push this preview branch.')
+    if not site.workspace_path or not Path(site.workspace_path).exists():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Preview workspace not found.')
 
-    if site.workspace_path and Path(site.workspace_path).exists():
-        repo = Repo(site.workspace_path)
-        if repo.head.is_valid():
-            version_ref = repo.head.commit.hexsha[:7]
+    repo = Repo(site.workspace_path)
+    if not repo.head.is_valid():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Preview branch has no commit to push.')
+    if 'origin' not in [remote.name for remote in repo.remotes]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='This workspace has no GitHub remote. Reconnect the repository before pushing.')
+    version_ref = repo.head.commit.hexsha[:7]
+    token = decrypt_token(site.encrypted_token)
+    remote_url = _build_github_url(site.repo_or_source, token)
+    try:
+        repo.git.push(remote_url, f'{site.preview_branch}:{site.preview_branch}')
+    except GitCommandError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='GitHub rejected the preview branch push. Check the token permissions and repository branch rules.') from exc
 
-        if site.provider == 'GitHub' and site.encrypted_token and 'origin' in [r.name for r in repo.remotes]:
-            token = decrypt_token(site.encrypted_token)
-            remote_url = _build_github_url(site.repo_or_source, token)
-            try:
-                repo.git.push(remote_url, f'{site.preview_branch}:{site.preview_branch}')
-                pushed_to_remote = True
-                deploy_note = f'Pushed branch {site.preview_branch} to GitHub.'
-            except GitCommandError as exc:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f'Deployment push failed: {exc}',
-                ) from exc
+    push_note = f'Pushed {site.preview_branch} to GitHub. This does not publish the live website.'
 
     now = datetime.now(timezone.utc)
-    site.unpublished_changes = 0
-    site.last_deployed_at = now
-
     db.add(
         ActivityLog(
             user_id=current_user.id,
             website_id=site.id,
             website_name=site.name,
-            instruction=payload.commit_message or 'Published reviewed preview changes',
-            summary=deploy_note,
-            change_status='Deployed',
-            deployment_status='Published',
+            instruction=payload.commit_message or 'Pushed reviewed preview branch',
+            summary=push_note,
+            change_status='Pushed',
+            deployment_status='Preview only',
             version_ref=version_ref,
             source=site.provider,
         )
@@ -86,9 +83,9 @@ def deploy_website(
 
     return DeployResponse(
         website_id=site.id,
-        status='deployed',
+        status='preview_pushed',
         version_ref=version_ref,
-        pushed_to_remote=pushed_to_remote,
-        message=deploy_note,
-        deployed_at=now,
+        pushed_to_remote=True,
+        message=push_note,
+        completed_at=now,
     )

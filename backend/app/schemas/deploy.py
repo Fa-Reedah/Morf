@@ -14,7 +14,7 @@ class DeployResponse(BaseModel):
     version_ref: str
     pushed_to_remote: bool
     message: str
-    deployed_at: datetime
+    completed_at: datetime
 
 
 class ActivityResponse(BaseModel):

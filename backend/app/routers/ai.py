@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from git import GitCommandError, Repo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -90,20 +91,38 @@ def submit_ai_edit(
             detail=f'AI editing failed: {exc}',
         ) from exc
 
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI editing returned an invalid response.')
     ai_status = result.get('status', 'clarification')
     reply = result.get('reply', 'No response generated.')
     summary = result.get('summary', payload.instruction.strip()[:120])
     edits = result.get('edits', [])
+    if ai_status not in {'applied', 'clarification'} or not isinstance(reply, str) or not isinstance(summary, str):
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI editing returned an invalid response.')
+    if ai_status == 'applied' and not edits:
+        ai_status = 'clarification'
+        reply = 'I couldn’t find a safe file change to apply. Try naming the section or behavior you want to change.'
+    if ai_status == 'clarification' and edits:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI response included edits with a clarification status.')
 
     changed_files: list[str] = []
     version_ref = site.preview_branch
+    previous_head: str | None = None
 
     if ai_status == 'applied' and edits:
-        changed_files, version_ref = apply_workspace_edits(
-            ws_dir=ws_dir,
-            edits=edits,
-            commit_message=f'Morf AI edit: {summary[:72]}',
-        )
+        try:
+            previous_head = Repo(ws_dir).head.commit.hexsha
+            changed_files, version_ref = apply_workspace_edits(
+                ws_dir=ws_dir,
+                edits=edits,
+                commit_message=f'Morf AI edit: {summary[:72]}',
+            )
+        except (ValueError, OSError) as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f'AI edits could not be applied: {exc}') from exc
+        except Exception as exc:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI changes could not be committed to the preview branch.') from exc
         site.unpublished_changes += 1
         site.last_edited_at = datetime.now(timezone.utc)
 
@@ -129,7 +148,16 @@ def submit_ai_edit(
         status=ai_status,
     )
     db.add(assistant_msg)
-    db.commit()
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        if previous_head:
+            try:
+                Repo(ws_dir).git.reset('--hard', previous_head)
+            except Exception:
+                pass
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail='The edit could not be saved. The preview branch was restored.') from exc
     db.refresh(user_msg)
     db.refresh(assistant_msg)
     db.refresh(site)
@@ -166,6 +194,18 @@ def reset_preview(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
+    if not site.workspace_path or not Path(site.workspace_path).exists():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Preview workspace not found.')
+    try:
+        repo = Repo(site.workspace_path)
+        if 'morf/base' not in repo.heads:
+            roots = repo.git.rev_list('--max-parents=0', '--reverse', 'HEAD').splitlines()
+            if not roots:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Preview baseline is unavailable.')
+            repo.create_head('morf/base', repo.commit(roots[0]))
+        repo.git.reset('--hard', 'morf/base')
+    except GitCommandError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='Could not restore the preview baseline.') from exc
     site.unpublished_changes = 0
     db.commit()
     return {'website_id': site.id, 'unpublished_changes': 0, 'status': 'reset'}

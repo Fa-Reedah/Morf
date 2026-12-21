@@ -61,7 +61,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 def recover_password(payload: RecoverRequest, db: Session = Depends(get_db)):
     _ = db.scalar(select(User).where(User.email == payload.email.lower()))
     return {
-        'message': f'If an account exists for {payload.email}, password recovery instructions have been queued.'
+        'message': 'If an account exists, recovery instructions will be sent once email delivery is configured.'
     }
 
 
