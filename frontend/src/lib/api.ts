@@ -151,6 +151,13 @@ export const websitesApi = {
     }),
   files: (id: string) =>
     request<{ website_id: string; framework: string; files: string[] }>(`/api/websites/${id}/files`),
+  fileContent: (id: string, path: string) =>
+    request<{ path: string; content: string }>(`/api/websites/${id}/files/content?path=${encodeURIComponent(path)}`),
+  saveFileContent: (id: string, path: string, content: string) =>
+    request<{ path: string; saved: boolean; message?: string; version_ref?: string; unpublished_changes: number }>(
+      `/api/websites/${id}/files/content`,
+      { method: 'PUT', body: JSON.stringify({ path, content }) },
+    ),
 }
 
 export const aiApi = {

@@ -1,10 +1,12 @@
 from pathlib import Path
+from datetime import datetime, timezone
 import ipaddress
 import socket
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from git import Repo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,6 +17,7 @@ from app.schemas.websites import (
     ConnectWebsiteRequest,
     ConnectWebsiteResponse,
     FileTreeResponse,
+    SaveWebsiteFileRequest,
     UpdateWebsiteRequest,
     WebsiteResponse,
 )
@@ -25,6 +28,7 @@ from app.services.git_workspace import (
     remove_workspace,
     resolve_safe_path,
 )
+from app.services.ai_editor import apply_workspace_edits
 
 router = APIRouter(prefix='/api/websites', tags=['websites'])
 
@@ -261,3 +265,61 @@ def get_website_file_content(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found.')
 
     return {'path': path, 'content': target.read_text(encoding='utf-8', errors='replace')}
+
+
+@router.put('/{website_id}/files/content')
+def save_website_file_content(
+    website_id: str,
+    payload: SaveWebsiteFileRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    site = _get_owned_website(db, current_user.id, website_id)
+    if not site.workspace_path:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Workspace not found.')
+    ws_dir = Path(site.workspace_path)
+    try:
+        target = resolve_safe_path(ws_dir, payload.path)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='File not found.')
+    current_content = target.read_text(encoding='utf-8', errors='replace')
+    if current_content == payload.content:
+        return {'path': payload.path, 'saved': False, 'message': 'No changes to save.', 'unpublished_changes': site.unpublished_changes}
+
+    previous_head = Repo(ws_dir).head.commit.hexsha
+    try:
+        changed_files, version_ref = apply_workspace_edits(
+            ws_dir,
+            [{'path': payload.path, 'content': payload.content}],
+            f'Morf manual edit: {Path(payload.path).name[:48]}',
+        )
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f'File could not be saved: {exc}') from exc
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='File changes could not be committed.') from exc
+
+    site.unpublished_changes += 1
+    site.last_edited_at = datetime.now(timezone.utc)
+    db.add(ActivityLog(
+        user_id=current_user.id,
+        website_id=site.id,
+        website_name=site.name,
+        instruction=f'Manually edited {changed_files[0]} in the code diff',
+        summary=f'Saved edits to {changed_files[0]} in the preview branch.',
+        change_status='Applied to preview',
+        deployment_status='Preview only',
+        version_ref=version_ref,
+        source=site.provider,
+    ))
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        try:
+            Repo(ws_dir).git.reset('--hard', previous_head)
+        except Exception:
+            pass
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail='The save did not complete. The preview branch was restored.') from exc
+    return {'path': changed_files[0], 'saved': True, 'version_ref': version_ref, 'unpublished_changes': site.unpublished_changes}

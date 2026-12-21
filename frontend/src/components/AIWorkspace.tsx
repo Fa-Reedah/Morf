@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
 import { DEFAULT_OVERRIDES } from '../data/morfData'
-import { aiApi, deployApi, getStoredToken } from '../lib/api'
+import { aiApi, deployApi, getStoredToken, websitesApi } from '../lib/api'
 import { WebsitePrototype } from './WebsitePrototype'
 
 type Props = {
@@ -159,6 +159,13 @@ export function AIWorkspace({
   const [messagesBySite, setMessagesBySite] = useState<Record<string, ChatMessage[]>>({})
   const [latestChangedFiles, setLatestChangedFiles] = useState<string[]>([])
   const [previewDiff, setPreviewDiff] = useState('')
+  const [changeExplanation, setChangeExplanation] = useState('')
+  const [selectedDiffFile, setSelectedDiffFile] = useState('')
+  const [fileDraft, setFileDraft] = useState('')
+  const [savedFileContent, setSavedFileContent] = useState('')
+  const [isFileLoading, setIsFileLoading] = useState(false)
+  const [isFileSaving, setIsFileSaving] = useState(false)
+  const [fileError, setFileError] = useState('')
   const msgCounter = useRef(0)
 
   const nextId = (prefix: string) => {
@@ -173,8 +180,12 @@ export function AIWorkspace({
       .then(([history, diff]) => {
         if (cancelled) return
         setPreviewDiff(diff.diff)
-        setLatestChangedFiles(Array.from(diff.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1]))
-        if (cancelled || history.length === 0) return
+        const changedPaths = Array.from(diff.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1])
+        setLatestChangedFiles(changedPaths)
+        setSelectedDiffFile(changedPaths[0] ?? '')
+        const lastApplied = [...history].reverse().find((message) => message.role === 'assistant' && message.status === 'applied')
+        setChangeExplanation(lastApplied?.content ?? (changedPaths.length ? `${changedPaths.length} file${changedPaths.length === 1 ? '' : 's'} differ from the saved preview baseline. Open a file below to inspect the current version.` : ''))
+        if (history.length === 0) return
         setMessagesBySite((prev) => ({
           ...prev,
           [selectedWebsite.id]: history.map((m) => ({
@@ -192,6 +203,32 @@ export function AIWorkspace({
       cancelled = true
     }
   }, [selectedWebsite.id])
+
+  useEffect(() => {
+    if (!selectedDiffFile || !getStoredToken()) {
+      setFileDraft('')
+      setSavedFileContent('')
+      setFileError('')
+      return
+    }
+    let cancelled = false
+    setIsFileLoading(true)
+    setFileError('')
+    websitesApi.fileContent(selectedWebsite.id, selectedDiffFile)
+      .then((file) => {
+        if (cancelled) return
+        setFileDraft(file.content)
+        setSavedFileContent(file.content)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setFileDraft('')
+        setSavedFileContent('')
+        setFileError(err instanceof Error ? err.message : 'Could not open this file.')
+      })
+      .finally(() => { if (!cancelled) setIsFileLoading(false) })
+    return () => { cancelled = true }
+  }, [selectedWebsite.id, selectedDiffFile])
 
   const messages = messagesBySite[selectedWebsite.id] ?? [
     {
@@ -237,6 +274,8 @@ export function AIWorkspace({
 
         if (res.assistant_message.status === 'applied') {
           setLatestChangedFiles(res.changed_files)
+          setChangeExplanation(res.assistant_message.content)
+          setSelectedDiffFile(res.changed_files[0] ?? '')
           setPreviewDiff('Loading current diff…')
           aiApi.previewDiff(selectedWebsite.id).then((result) => setPreviewDiff(result.diff)).catch(() => {})
           setPreviewMode('changes')
@@ -329,7 +368,29 @@ export function AIWorkspace({
     )
     setLatestChangedFiles([])
     setPreviewDiff('')
+    setChangeExplanation('')
+    setSelectedDiffFile('')
     setPreviewMode('sandbox')
+  }
+
+  const saveFileChanges = async () => {
+    if (!selectedDiffFile || fileDraft === savedFileContent || isFileSaving) return
+    setIsFileSaving(true)
+    setFileError('')
+    try {
+      await websitesApi.saveFileContent(selectedWebsite.id, selectedDiffFile, fileDraft)
+      setSavedFileContent(fileDraft)
+      setChangeExplanation((current) => `${current}${current ? '\n\n' : ''}You also saved your manual edits to ${selectedDiffFile} on the preview branch. The live site is unchanged.`)
+      onRefreshData()
+      aiApi.previewDiff(selectedWebsite.id).then((result) => {
+        setPreviewDiff(result.diff)
+        setLatestChangedFiles(Array.from(result.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1]))
+      }).catch(() => {})
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : 'Could not save this file.')
+    } finally {
+      setIsFileSaving(false)
+    }
   }
 
   const handleConfirmDeploy = async () => {
@@ -357,6 +418,7 @@ export function AIWorkspace({
 
   const previewWidth =
     viewport === 'mobile' ? '375px' : viewport === 'tablet' ? '768px' : '100%'
+  const hasUnsavedFileChanges = fileDraft !== savedFileContent
 
   return (
     <div className="morf-workspace">
@@ -613,6 +675,7 @@ export function AIWorkspace({
                 type="button"
                 className={`btn btn-sm ${previewMode === 'live' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('live')}
+                title="Shows the currently connected live URL, not the edited preview branch."
               >
                 Live site
               </button>
@@ -620,6 +683,7 @@ export function AIWorkspace({
                 type="button"
                 className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('sandbox')}
+                title="A design sketch. It does not run the repository code."
               >
                 Prototype
               </button>
@@ -628,6 +692,7 @@ export function AIWorkspace({
                   type="button"
                   className={`btn btn-sm ${previewMode === 'changes' ? 'btn-secondary' : 'btn-ghost'}`}
                   onClick={() => setPreviewMode('changes')}
+                  title="Review and edit the actual repository files changed by Morf."
                 >
                   Code diff
                 </button>
@@ -678,15 +743,54 @@ export function AIWorkspace({
                 <div className="morf-diff-view">
                   <div className="morf-diff-heading">
                     <span className="prototype-eyebrow">REAL REPOSITORY CHANGES</span>
-                    <h2>Here’s what Morf changed.</h2>
-                    <p>The prototype is a design sketch. This diff shows the actual files edited in your preview branch.</p>
+                    <h2>What changed, in plain language.</h2>
+                    <p>The explanation describes the edit. Choose a changed file below to review or make your own edits.</p>
                   </div>
-                  {latestChangedFiles.length > 0 && (
-                    <div className="morf-diff-files">
-                      {latestChangedFiles.map((file) => <span key={file}>{file}</span>)}
+                  <section className="morf-change-explanation" aria-label="Plain language explanation">
+                    <span className="morf-assistant-mark" aria-hidden="true">m</span>
+                    <p>{changeExplanation || 'No repository edits yet. Ask Morf for a change and I’ll explain what moved and why.'}</p>
+                  </section>
+                  <div className="morf-diff-workbench">
+                    <div className="morf-diff-file-list" aria-label="Changed files">
+                      <div className="morf-diff-label">CHANGED FILES <span>{latestChangedFiles.length}</span></div>
+                      {latestChangedFiles.map((file) => (
+                        <button
+                          key={file}
+                          type="button"
+                          className={selectedDiffFile === file ? 'is-selected' : ''}
+                          onClick={() => setSelectedDiffFile(file)}
+                          disabled={hasUnsavedFileChanges}
+                          title={hasUnsavedFileChanges ? 'Save or discard your draft before opening another file.' : undefined}
+                        >
+                          {file}
+                        </button>
+                      ))}
+                      {latestChangedFiles.length === 0 && <p className="morf-empty-files">No changed files yet.</p>}
                     </div>
-                  )}
-                  <pre>{previewDiff || 'No code changes yet. Ask Morf for an edit to see the patch here.'}</pre>
+                    <div className="morf-file-editor">
+                      <div className="morf-file-editor-heading">
+                        <span className="morf-mono">{selectedDiffFile || 'Choose a changed file'}</span>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={saveFileChanges} disabled={!hasUnsavedFileChanges || isFileSaving || isFileLoading}>
+                          {isFileSaving ? 'Saving…' : 'Save file'}
+                        </button>
+                      </div>
+                      {isFileLoading ? <div className="morf-file-empty">Opening file…</div> : fileError ? <div className="morf-file-error" role="alert">{fileError}</div> : selectedDiffFile ? (
+                        <textarea
+                          className="morf-code-editor"
+                          value={fileDraft}
+                          onChange={(event) => setFileDraft(event.target.value)}
+                          spellCheck={false}
+                          aria-label={`Edit ${selectedDiffFile}`}
+                        />
+                      ) : <div className="morf-file-empty">Your file edits will appear here. Saving is optional; unsaved text stays in this editor.</div>}
+                      {hasUnsavedFileChanges && <div className="morf-unsaved-note">Unsaved draft · Save file to add it to your preview branch.</div>}
+                      {selectedDiffFile && hasUnsavedFileChanges && <button type="button" className="morf-discard-draft" onClick={() => setFileDraft(savedFileContent)}>Discard unsaved draft</button>}
+                    </div>
+                  </div>
+                  <details className="morf-raw-diff">
+                    <summary>Show raw diff</summary>
+                    <pre>{previewDiff || 'No code changes yet.'}</pre>
+                  </details>
                 </div>
               )}
             </div>

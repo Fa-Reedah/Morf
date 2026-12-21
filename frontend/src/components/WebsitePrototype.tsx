@@ -36,7 +36,7 @@ export function WebsitePrototype({ website, viewport }: Props) {
 
       <main id="top">
         <section className="prototype-hero" style={{ background: hero, color: dark ? '#f7f7f5' : '#181818', paddingInline: pagePad }}>
-          <div className="prototype-kicker"><span /> A small preview, with big ideas</div>
+          <div className="prototype-kicker"><span /> Morf design sketch · not a built repository preview</div>
           <h1>{overrides.headline}</h1>
           <p id="about">A first look at how {website.name} could tell its story. Clear words, considered details, and a little room for the unexpected.</p>
           <div className="prototype-actions">

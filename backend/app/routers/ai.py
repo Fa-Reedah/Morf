@@ -97,8 +97,11 @@ def submit_ai_edit(
     reply = result.get('reply', 'No response generated.')
     summary = result.get('summary', payload.instruction.strip()[:120])
     edits = result.get('edits', [])
+    details = result.get('details', [])
     if ai_status not in {'applied', 'clarification'} or not isinstance(reply, str) or not isinstance(summary, str):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI editing returned an invalid response.')
+    if not isinstance(details, list) or any(not isinstance(detail, str) for detail in details):
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail='AI editing returned an invalid change explanation.')
     if ai_status == 'applied' and not edits:
         ai_status = 'clarification'
         reply = 'I couldn’t find a safe file change to apply. Try naming the section or behavior you want to change.'
@@ -140,10 +143,17 @@ def submit_ai_edit(
             )
         )
 
+    plain_details = [detail.strip()[:320] for detail in details[:5] if detail.strip()]
+    if ai_status == 'applied' and not plain_details:
+        plain_details = [summary.strip()[:320]]
+    assistant_content = reply
+    if ai_status == 'applied':
+        assistant_content = f"{reply}\n\nIn plain language:\n" + '\n'.join(f'• {detail}' for detail in plain_details)
+
     assistant_msg = ChatMessage(
         website_id=site.id,
         role='assistant',
-        content=reply,
+        content=assistant_content,
         target_file=changed_files[0] if changed_files else None,
         status=ai_status,
     )

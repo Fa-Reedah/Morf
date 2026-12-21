@@ -47,3 +47,8 @@ class FileTreeResponse(BaseModel):
     website_id: str
     framework: str
     files: list[str]
+
+
+class SaveWebsiteFileRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=500)
+    content: str = Field(max_length=500_000)
