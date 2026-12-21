@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 1440
     ENCRYPTION_KEY: str = ''
     GEMINI_API_KEY: str = ''
-    GEMINI_MODEL: str = 'gemini-2.5-flash'
+    GEMINI_MODEL: str = 'gemini-3.5-flash-lite'
     WORKSPACES_DIR: str = './workspaces'
     CORS_ORIGINS: str = 'http://localhost:5173,http://127.0.0.1:5173'
 
