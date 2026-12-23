@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
   CheckCircle2,
+  Download,
   ExternalLink,
+  FolderGit2,
   Loader2,
-  Maximize2,
-  Minimize2,
   Monitor,
-  PanelLeftClose,
-  PanelLeftOpen,
   RefreshCw,
-  Rocket,
   RotateCcw,
   Send,
   Smartphone,
@@ -21,10 +20,27 @@ import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../
 import { DEFAULT_OVERRIDES } from '../data/morfData'
 import { aiApi, deployApi, getStoredToken, websitesApi } from '../lib/api'
 import { WebsitePrototype } from './WebsitePrototype'
+import { VerticalResizeHandle } from './VerticalResizeHandle'
+
+export function WorkspaceLayoutIcon({ chatWidthPct, previewFull }: { chatWidthPct: number; previewFull: boolean }) {
+  const dividerX = previewFull ? 5 : 4 + Math.max(0, Math.min(100, chatWidthPct)) * 0.16
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3.25" y="4.25" width="17.5" height="15.5" rx="2.6" stroke="currentColor" strokeWidth="1.7" />
+      <path d={`M${dividerX} 4.8v14.4`} stroke="currentColor" strokeWidth="1.7" />
+    </svg>
+  )
+}
+
+function getPlainChangeDetails(content: string) {
+  const marker = content.match(/(?:^|\n)(?:Changes made|In plain language):\s*\n/i)
+  return marker ? content.slice((marker.index ?? 0) + marker[0].length).trim() : content.trim()
+}
 
 type Props = {
   websites: ConnectedWebsite[]
   selectedWebsite: ConnectedWebsite
+  sidebarExpanded: boolean
   onSelectWebsite: (id: string) => void
   onBack: () => void
   onApplyEdit: (
@@ -36,6 +52,10 @@ type Props = {
     resetPreview?: boolean,
   ) => void
   onRefreshData: () => void
+}
+
+function hasGitHubRepository(website: ConnectedWebsite) {
+  return website.sourceType === 'repository' || /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(website.repoOrSource)
 }
 
 function interpretPreviewOverrides(
@@ -140,13 +160,15 @@ function interpretPreviewOverrides(
 export function AIWorkspace({
   websites,
   selectedWebsite,
+  sidebarExpanded,
   onSelectWebsite,
   onBack,
   onApplyEdit,
   onRefreshData,
 }: Props) {
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop')
-  const [chatLayout, setChatLayout] = useState<'normal' | 'expanded' | 'collapsed'>('normal')
+  const [chatLayout, setChatLayout] = useState<'normal' | 'collapsed'>('normal')
+  const [chatWidthPct, setChatWidthPct] = useState(50)
   const [previewMode, setPreviewMode] = useState<'live' | 'sandbox' | 'changes'>('sandbox')
   const [iframeKey, setIframeKey] = useState(0)
   const [input, setInput] = useState('')
@@ -158,7 +180,6 @@ export function AIWorkspace({
   const [deployMessage, setDeployMessage] = useState('')
   const [messagesBySite, setMessagesBySite] = useState<Record<string, ChatMessage[]>>({})
   const [latestChangedFiles, setLatestChangedFiles] = useState<string[]>([])
-  const [previewDiff, setPreviewDiff] = useState('')
   const [changeExplanation, setChangeExplanation] = useState('')
   const [selectedDiffFile, setSelectedDiffFile] = useState('')
   const [fileDraft, setFileDraft] = useState('')
@@ -166,7 +187,52 @@ export function AIWorkspace({
   const [isFileLoading, setIsFileLoading] = useState(false)
   const [isFileSaving, setIsFileSaving] = useState(false)
   const [fileError, setFileError] = useState('')
+  const [fileNotice, setFileNotice] = useState('')
+  const [sourceDownloadError, setSourceDownloadError] = useState('')
+  const [workspaceHeaderPinned, setWorkspaceHeaderPinned] = useState(true)
+  const [workspaceHeaderVisible, setWorkspaceHeaderVisible] = useState(true)
+  const [githubSaveMode, setGithubSaveMode] = useState<'existing' | 'create'>(hasGitHubRepository(selectedWebsite) ? 'existing' : 'create')
+  const [githubRepository, setGithubRepository] = useState(hasGitHubRepository(selectedWebsite) ? selectedWebsite.repoOrSource : '')
+  const [newRepositoryName, setNewRepositoryName] = useState(selectedWebsite.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-'))
+  const [githubToken, setGithubToken] = useState('')
+  const [githubPrivate, setGithubPrivate] = useState(true)
+  const [savedRepositoryUrl, setSavedRepositoryUrl] = useState('')
   const msgCounter = useRef(0)
+  const headerHideTimer = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (headerHideTimer.current !== null) window.clearTimeout(headerHideTimer.current)
+  }, [])
+
+  const revealWorkspaceHeader = () => {
+    if (headerHideTimer.current !== null) window.clearTimeout(headerHideTimer.current)
+    headerHideTimer.current = null
+    setWorkspaceHeaderVisible(true)
+  }
+
+  const maybeHideWorkspaceHeader = () => {
+    if (workspaceHeaderPinned) return
+    if (headerHideTimer.current !== null) window.clearTimeout(headerHideTimer.current)
+    headerHideTimer.current = window.setTimeout(() => setWorkspaceHeaderVisible(false), 420)
+  }
+
+  const toggleWorkspaceHeaderPin = () => {
+    if (workspaceHeaderPinned) {
+      if (headerHideTimer.current !== null) window.clearTimeout(headerHideTimer.current)
+      headerHideTimer.current = null
+      setWorkspaceHeaderPinned(false)
+      setWorkspaceHeaderVisible(false)
+      return
+    }
+
+    setWorkspaceHeaderPinned(true)
+    revealWorkspaceHeader()
+  }
+
+  const pinWorkspaceHeaderOpen = () => {
+    setWorkspaceHeaderPinned(true)
+    revealWorkspaceHeader()
+  }
 
   const nextId = (prefix: string) => {
     msgCounter.current += 1
@@ -175,16 +241,19 @@ export function AIWorkspace({
 
   useEffect(() => {
     if (!getStoredToken()) return
+    setGithubSaveMode(hasGitHubRepository(selectedWebsite) ? 'existing' : 'create')
+    setGithubRepository(hasGitHubRepository(selectedWebsite) ? selectedWebsite.repoOrSource : '')
+    setNewRepositoryName(selectedWebsite.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-'))
+    setGithubToken('')
     let cancelled = false
     Promise.all([aiApi.chatHistory(selectedWebsite.id), aiApi.previewDiff(selectedWebsite.id)])
       .then(([history, diff]) => {
         if (cancelled) return
-        setPreviewDiff(diff.diff)
         const changedPaths = Array.from(diff.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1])
         setLatestChangedFiles(changedPaths)
         setSelectedDiffFile(changedPaths[0] ?? '')
         const lastApplied = [...history].reverse().find((message) => message.role === 'assistant' && message.status === 'applied')
-        setChangeExplanation(lastApplied?.content ?? (changedPaths.length ? `${changedPaths.length} file${changedPaths.length === 1 ? '' : 's'} differ from the saved preview baseline. Open a file below to inspect the current version.` : ''))
+        setChangeExplanation(lastApplied ? getPlainChangeDetails(lastApplied.content) : (changedPaths.length ? `${changedPaths.length} file${changedPaths.length === 1 ? '' : 's'} changed in the preview branch.` : ''))
         if (history.length === 0) return
         setMessagesBySite((prev) => ({
           ...prev,
@@ -214,6 +283,7 @@ export function AIWorkspace({
     let cancelled = false
     setIsFileLoading(true)
     setFileError('')
+    setFileNotice('')
     websitesApi.fileContent(selectedWebsite.id, selectedDiffFile)
       .then((file) => {
         if (cancelled) return
@@ -274,10 +344,8 @@ export function AIWorkspace({
 
         if (res.assistant_message.status === 'applied') {
           setLatestChangedFiles(res.changed_files)
-          setChangeExplanation(res.assistant_message.content)
+          setChangeExplanation(getPlainChangeDetails(res.assistant_message.content))
           setSelectedDiffFile(res.changed_files[0] ?? '')
-          setPreviewDiff('Loading current diff…')
-          aiApi.previewDiff(selectedWebsite.id).then((result) => setPreviewDiff(result.diff)).catch(() => {})
           setPreviewMode('changes')
           onApplyEdit(
             selectedWebsite.id,
@@ -367,29 +435,50 @@ export function AIWorkspace({
       true,
     )
     setLatestChangedFiles([])
-    setPreviewDiff('')
     setChangeExplanation('')
     setSelectedDiffFile('')
     setPreviewMode('sandbox')
   }
 
   const saveFileChanges = async () => {
-    if (!selectedDiffFile || fileDraft === savedFileContent || isFileSaving) return
+    if (!selectedDiffFile || isFileSaving || isFileLoading) return
+    if (fileDraft === savedFileContent) {
+      setFileNotice('Nothing to save yet. Edit the file first.')
+      return
+    }
     setIsFileSaving(true)
     setFileError('')
+    setFileNotice('')
     try {
       await websitesApi.saveFileContent(selectedWebsite.id, selectedDiffFile, fileDraft)
       setSavedFileContent(fileDraft)
-      setChangeExplanation((current) => `${current}${current ? '\n\n' : ''}You also saved your manual edits to ${selectedDiffFile} on the preview branch. The live site is unchanged.`)
+      setFileNotice('Saved to the preview branch. The live site is unchanged.')
       onRefreshData()
       aiApi.previewDiff(selectedWebsite.id).then((result) => {
-        setPreviewDiff(result.diff)
         setLatestChangedFiles(Array.from(result.diff.matchAll(/^diff --git a\/(.+) b\/(.+)$/gm), (match) => match[1]))
       }).catch(() => {})
     } catch (err) {
+      setFileNotice('')
       setFileError(err instanceof Error ? err.message : 'Could not save this file.')
     } finally {
       setIsFileSaving(false)
+    }
+  }
+
+  const downloadSource = async () => {
+    setSourceDownloadError('')
+    try {
+      const blob = await websitesApi.downloadSource(selectedWebsite.id)
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = `${selectedWebsite.name.trim().replace(/[^a-z0-9-_]+/gi, '-')}-source.zip`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch (err) {
+      setSourceDownloadError(err instanceof Error ? err.message : 'Could not download project files.')
     }
   }
 
@@ -399,7 +488,18 @@ export function AIWorkspace({
 
     if (getStoredToken()) {
       try {
-        const res = await deployApi.deploy(selectedWebsite.id, true)
+        const res = await deployApi.saveToGithub(selectedWebsite.id, {
+          create_repository: githubSaveMode === 'create',
+          repository: githubSaveMode === 'existing' ? githubRepository.trim() || undefined : undefined,
+          new_repository_name: githubSaveMode === 'create' ? newRepositoryName.trim() : undefined,
+          private: githubPrivate,
+          token: githubToken.trim() || undefined,
+        })
+        setSavedRepositoryUrl(res.repository_url ?? '')
+        if (res.repository_url) {
+          setGithubRepository(res.repository_url.replace('https://github.com/', ''))
+          setGithubSaveMode('existing')
+        }
         setDeployMessage(res.message)
         if (res.status === 'preview_pushed') onRefreshData()
         setDeployState('done')
@@ -419,18 +519,31 @@ export function AIWorkspace({
   const previewWidth =
     viewport === 'mobile' ? '375px' : viewport === 'tablet' ? '768px' : '100%'
   const hasUnsavedFileChanges = fileDraft !== savedFileContent
+  const previewFull = chatLayout === 'collapsed'
+  const layoutButton = (
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm morf-layout-toggle"
+      onClick={() => setChatLayout((current) => current === 'collapsed' ? 'normal' : 'collapsed')}
+      aria-label={previewFull ? 'Show chat beside preview' : 'Expand preview to full width'}
+      title={previewFull ? 'Show chat beside preview' : 'Expand preview to full width'}
+      aria-pressed={previewFull}
+    >
+      <WorkspaceLayoutIcon chatWidthPct={chatWidthPct} previewFull={previewFull} />
+    </button>
+  )
 
   return (
-    <div className="morf-workspace">
+    <div className={`morf-workspace ${sidebarExpanded ? 'has-expanded-sidebar' : ''} ${previewMode === 'changes' ? 'is-code-mode' : ''} ${workspaceHeaderPinned ? 'has-pinned-toolbar' : ''}`}>
       {/* Workspace Header */}
-      <header className="morf-workspace-header">
+      <header className={`morf-workspace-header ${workspaceHeaderVisible ? '' : 'is-hidden'}`} onMouseEnter={revealWorkspaceHeader} onMouseLeave={maybeHideWorkspaceHeader}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={onBack}>
             <ArrowLeft size={15} />
             Dashboard
           </button>
 
-          <div style={{ width: 1, height: 20, background: 'var(--border-subtle)' }} />
+          <div className="morf-workspace-header-divider" style={{ width: 1, height: 20, background: 'var(--border-subtle)' }} />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="morf-brand-mark morf-brand-letter" style={{ width: 22, height: 22 }}>m</span>
@@ -449,27 +562,38 @@ export function AIWorkspace({
             </select>
           </div>
 
-          <a
-            href={selectedWebsite.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="morf-mono"
-            style={{
-              color: 'var(--text-muted)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {selectedWebsite.url}
-            <ExternalLink size={11} />
-          </a>
+          {selectedWebsite.url ? (
+            <a
+              href={selectedWebsite.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="morf-mono"
+              style={{ color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            >
+              {selectedWebsite.url}
+              <ExternalLink size={11} />
+            </a>
+          ) : <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>No live site connected</span>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm morf-toolbar-arrow"
+            onClick={toggleWorkspaceHeaderPin}
+            aria-label={workspaceHeaderPinned ? 'Hide top toolbar' : 'Pin top toolbar open'}
+            aria-pressed={workspaceHeaderPinned}
+            title={workspaceHeaderPinned ? 'Hide top toolbar' : 'Pin top toolbar open'}
+          >
+            {workspaceHeaderPinned ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+          </button>
+          {getStoredToken() && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void downloadSource()}>
+              <Download size={13} />
+              Download code
+            </button>
+          )}
+          {sourceDownloadError && <span role="alert" style={{ maxWidth: 180, color: '#fca5a5', fontSize: 10 }}>{sourceDownloadError}</span>}
           {selectedWebsite.unpublishedChanges > 0 ? (
             <span className="morf-badge morf-badge-warning">
               {selectedWebsite.unpublishedChanges} unpublished{' '}
@@ -482,33 +606,38 @@ export function AIWorkspace({
           <button
             type="button"
             className="btn btn-primary btn-sm"
-            disabled={selectedWebsite.unpublishedChanges === 0 || (Boolean(getStoredToken()) && selectedWebsite.provider !== 'GitHub')}
-            title={getStoredToken() && selectedWebsite.provider !== 'GitHub' ? `Live deployment is not connected for ${selectedWebsite.provider}.` : undefined}
             onClick={() => {
               setDeployState('confirm')
               setDeployError('')
               setShowDeployModal(true)
             }}
           >
-            <Rocket size={14} />
-            {getStoredToken() ? (selectedWebsite.provider === 'GitHub' ? 'Push preview branch' : 'Deployment unavailable') : 'Demo only'}
+            <FolderGit2 size={14} />
+            {getStoredToken() ? 'Save to GitHub' : 'Demo only'}
           </button>
         </div>
       </header>
+      {!workspaceHeaderVisible && <button type="button" className="morf-toolbar-reveal" onClick={pinWorkspaceHeaderOpen} onMouseEnter={revealWorkspaceHeader} aria-label="Show and pin top toolbar" title="Show and pin top toolbar">
+          <ChevronDown size={16} />
+      </button>}
 
       {/* Split-Screen Body */}
       <div
-        className={`morf-workspace-body ${
-          chatLayout === 'expanded'
-            ? 'is-chat-expanded'
-            : chatLayout === 'collapsed'
-              ? 'is-chat-collapsed'
-              : ''
-        }`}
+        className={`morf-workspace-body ${chatLayout === 'collapsed' ? 'is-chat-collapsed' : ''} ${previewMode === 'changes' ? 'is-code-mode' : ''}`}
+        style={{ '--morf-chat-width': `${chatWidthPct}%` } as CSSProperties}
       >
+        {chatLayout !== 'collapsed' && <VerticalResizeHandle
+          className="morf-chat-resize-handle"
+          label="Resize chat and preview"
+          position={chatWidthPct}
+          min={35}
+          max={sidebarExpanded ? 75 : 80}
+          onResize={setChatWidthPct}
+        />}
         {/* Left Panel: AI Chat */}
         <section className="morf-chat-panel" aria-label="AI editing chat">
           <div
+            className="morf-chat-toolbar"
             style={{
               padding: '12px 16px',
               borderBottom: '1px solid var(--border-subtle)',
@@ -523,35 +652,15 @@ export function AIWorkspace({
               <div className="morf-chat-title"><strong>Morf</strong><span>Let’s make this feel right.</span></div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() =>
-                  setChatLayout((prev) => (prev === 'expanded' ? 'normal' : 'expanded'))
-                }
-                title={chatLayout === 'expanded' ? 'Restore chat width' : 'Expand chat panel'}
-                aria-label={chatLayout === 'expanded' ? 'Restore chat width' : 'Expand chat panel'}
-              >
-                {chatLayout === 'expanded' ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setChatLayout('collapsed')}
-                title="Hide chat to expand preview"
-                aria-label="Hide chat panel"
-              >
-                <PanelLeftClose size={13} />
-              </button>
-              <button
+              {previewMode !== 'changes' && <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={handleResetPreview}
-                title="Reset preview to baseline"
+                title="Restore the original preview"
               >
                 <RotateCcw size={13} />
-                Reset
-              </button>
+                Reset preview
+              </button>}
             </div>
           </div>
 
@@ -589,8 +698,7 @@ export function AIWorkspace({
               <button
                 key={prompt}
                 type="button"
-                className="btn btn-secondary btn-sm"
-                className="morf-suggestion-chip"
+                className="btn btn-secondary btn-sm morf-suggestion-chip"
                 onClick={() => submitPrompt(prompt)}
                 disabled={isProcessing}
               >
@@ -629,72 +737,72 @@ export function AIWorkspace({
         {/* Right Panel: Live Website Preview */}
         <section className="morf-preview-panel" aria-label="Website live preview">
           <div className="morf-preview-toolbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {chatLayout === 'collapsed' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setChatLayout('normal')}
-                  title="Show AI chat panel"
-                >
-                  <PanelLeftOpen size={14} />
-                  Show Chat
-                </button>
-              )}
+            {layoutButton}
+            {previewMode === 'changes' ? (
+              <div className="morf-code-toolbar-title">
+                <span>Code changes</span>
+                <div className="morf-pane-actions">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPreviewMode('sandbox')}>Back to preview</button>
+                </div>
+              </div>
+            ) : <div className="morf-viewport-controls">
               <button
                 type="button"
                 className={`btn btn-sm ${viewport === 'desktop' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setViewport('desktop')}
                 aria-label="Desktop viewport"
+                title="Desktop preview"
               >
                 <Monitor size={14} />
-                Desktop
+                <span className="morf-viewport-label">Desktop</span>
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${viewport === 'tablet' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setViewport('tablet')}
                 aria-label="Tablet viewport"
+                title="Tablet preview"
               >
                 <Tablet size={14} />
-                Tablet
+                <span className="morf-viewport-label">Tablet</span>
               </button>
               <button
                 type="button"
                 className={`btn btn-sm ${viewport === 'mobile' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setViewport('mobile')}
                 aria-label="Mobile viewport"
+                title="Mobile preview"
               >
                 <Smartphone size={14} />
-                Mobile
+                <span className="morf-viewport-label">Mobile</span>
               </button>
-            </div>
+            </div>}
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
+            {previewMode !== 'changes' && <div className="morf-preview-actions">
+              {selectedWebsite.url && <button
                 type="button"
                 className={`btn btn-sm ${previewMode === 'live' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('live')}
-                title="Shows the currently connected live URL, not the edited preview branch."
+                title="Open the connected live website"
               >
                 Live site
-              </button>
+              </button>}
               <button
                 type="button"
                 className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('sandbox')}
-                title="A design sketch. It does not run the repository code."
+                title="Open the editable design preview"
               >
                 Prototype
               </button>
               {getStoredToken() && (
                 <button
                   type="button"
-                  className={`btn btn-sm ${previewMode === 'changes' ? 'btn-secondary' : 'btn-ghost'}`}
+                  className="btn btn-sm btn-ghost"
                   onClick={() => setPreviewMode('changes')}
                   title="Review and edit the actual repository files changed by Morf."
                 >
-                  Code diff
+                  Code changes
                 </button>
               )}
               <button
@@ -708,12 +816,12 @@ export function AIWorkspace({
                   style={isRefreshing ? { animation: 'spin 0.8s linear infinite' } : undefined}
                 />
               </button>
-            </div>
+            </div>}
           </div>
 
           <div className="morf-preview-stage">
             <div
-              className="morf-preview-frame"
+              className={`morf-preview-frame ${previewMode === 'changes' ? 'is-code-diff' : ''}`}
               style={{
                 width: previewWidth,
                 maxWidth: '100%',
@@ -723,7 +831,7 @@ export function AIWorkspace({
                 transition: 'width 0.2s ease, opacity 0.15s ease',
               }}
             >
-              {previewMode === 'live' ? (
+              {previewMode === 'live' && selectedWebsite.url ? (
                 <iframe
                   key={`${selectedWebsite.id}-${iframeKey}`}
                   src={selectedWebsite.url}
@@ -737,60 +845,86 @@ export function AIWorkspace({
                     background: '#ffffff',
                   }}
                 />
+              ) : previewMode === 'live' ? (
+                <div className="morf-preview-empty">
+                  <span className="prototype-eyebrow">NO LIVE SITE YET</span>
+                  <h2>Your project code is ready to edit.</h2>
+                  <p>Add a live website URL when you deploy this project. A hosted preview will appear here after its hosting service is connected.</p>
+                </div>
               ) : previewMode === 'sandbox' ? (
                 <WebsitePrototype website={selectedWebsite} viewport={viewport} />
               ) : (
                 <div className="morf-diff-view">
                   <div className="morf-diff-heading">
-                    <span className="prototype-eyebrow">REAL REPOSITORY CHANGES</span>
-                    <h2>What changed, in plain language.</h2>
-                    <p>The explanation describes the edit. Choose a changed file below to review or make your own edits.</p>
+                    <h2>Code changes</h2>
+                    <p>These are the files Morf changed. Select a file to review or edit it. Saving updates the preview branch; the live site stays unchanged.</p>
                   </div>
                   <section className="morf-change-explanation" aria-label="Plain language explanation">
                     <span className="morf-assistant-mark" aria-hidden="true">m</span>
-                    <p>{changeExplanation || 'No repository edits yet. Ask Morf for a change and I’ll explain what moved and why.'}</p>
+                    <div>
+                      <strong>Change summary</strong>
+                      <p>{changeExplanation || 'No code changes yet. Ask Morf to update a file.'}</p>
+                    </div>
+                  </section>
+                  <section className="morf-diff-sources" aria-label="Project sources">
+                    <div className="morf-diff-label">Project links</div>
+                    {selectedWebsite.repoOrSource && (
+                      <div className="morf-diff-source-row">
+                        <span>Repository</span>
+                        {hasGitHubRepository(selectedWebsite) ? (
+                          <a href={`https://github.com/${selectedWebsite.repoOrSource}`} target="_blank" rel="noopener noreferrer" title={selectedWebsite.repoOrSource}>{selectedWebsite.repoOrSource}</a>
+                        ) : <strong title={selectedWebsite.repoOrSource}>{selectedWebsite.repoOrSource}</strong>}
+                      </div>
+                    )}
+                    {selectedWebsite.url && <div className="morf-diff-source-row"><span>Live site</span><a href={selectedWebsite.url} target="_blank" rel="noopener noreferrer" title={selectedWebsite.url}>{selectedWebsite.url}</a></div>}
                   </section>
                   <div className="morf-diff-workbench">
                     <div className="morf-diff-file-list" aria-label="Changed files">
-                      <div className="morf-diff-label">CHANGED FILES <span>{latestChangedFiles.length}</span></div>
+                      <div className="morf-diff-label">Files changed <span>{latestChangedFiles.length}</span></div>
                       {latestChangedFiles.map((file) => (
                         <button
                           key={file}
                           type="button"
                           className={selectedDiffFile === file ? 'is-selected' : ''}
-                          onClick={() => setSelectedDiffFile(file)}
+                          onClick={() => { setSelectedDiffFile(file); setFileNotice(''); setFileError('') }}
                           disabled={hasUnsavedFileChanges}
                           title={hasUnsavedFileChanges ? 'Save or discard your draft before opening another file.' : undefined}
                         >
                           {file}
                         </button>
                       ))}
-                      {latestChangedFiles.length === 0 && <p className="morf-empty-files">No changed files yet.</p>}
+                      {latestChangedFiles.length === 0 && <p className="morf-empty-files">No files have changed yet.</p>}
                     </div>
                     <div className="morf-file-editor">
                       <div className="morf-file-editor-heading">
-                        <span className="morf-mono">{selectedDiffFile || 'Choose a changed file'}</span>
-                        <button type="button" className="btn btn-primary btn-sm" onClick={saveFileChanges} disabled={!hasUnsavedFileChanges || isFileSaving || isFileLoading}>
-                          {isFileSaving ? 'Saving…' : 'Save file'}
+                        <div className="morf-file-name-block">
+                          <span>File contents</span>
+                          <strong className="morf-mono">{selectedDiffFile || 'Choose a file'}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={saveFileChanges}
+                          disabled={!selectedDiffFile || isFileSaving || isFileLoading}
+                          title={!selectedDiffFile ? 'Choose a file to enable saving.' : isFileLoading ? 'Wait for the file to finish loading.' : 'Save edits to the preview branch.'}
+                        >
+                          {isFileSaving ? 'Saving…' : 'Save changes'}
                         </button>
                       </div>
                       {isFileLoading ? <div className="morf-file-empty">Opening file…</div> : fileError ? <div className="morf-file-error" role="alert">{fileError}</div> : selectedDiffFile ? (
                         <textarea
                           className="morf-code-editor"
                           value={fileDraft}
-                          onChange={(event) => setFileDraft(event.target.value)}
+                          onChange={(event) => { setFileDraft(event.target.value); setFileNotice(''); setFileError('') }}
                           spellCheck={false}
                           aria-label={`Edit ${selectedDiffFile}`}
                         />
-                      ) : <div className="morf-file-empty">Your file edits will appear here. Saving is optional; unsaved text stays in this editor.</div>}
-                      {hasUnsavedFileChanges && <div className="morf-unsaved-note">Unsaved draft · Save file to add it to your preview branch.</div>}
-                      {selectedDiffFile && hasUnsavedFileChanges && <button type="button" className="morf-discard-draft" onClick={() => setFileDraft(savedFileContent)}>Discard unsaved draft</button>}
+                      ) : <div className="morf-file-empty">Choose a file from the list to review its current contents.</div>}
+                      {hasUnsavedFileChanges && <div className="morf-unsaved-note">Unsaved changes. Save to update the preview branch.</div>}
+                      {fileNotice && <div className="morf-file-notice" role="status">{fileNotice}</div>}
+                      {selectedDiffFile && hasUnsavedFileChanges && <button type="button" className="morf-discard-draft" onClick={() => { setFileDraft(savedFileContent); setFileNotice(''); setFileError('') }}>Discard edits</button>}
                     </div>
                   </div>
-                  <details className="morf-raw-diff">
-                    <summary>Show raw diff</summary>
-                    <pre>{previewDiff || 'No code changes yet.'}</pre>
-                  </details>
                 </div>
               )}
             </div>
@@ -811,7 +945,7 @@ export function AIWorkspace({
               }}
             >
               <h2 id="deploy-title" style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>
-                Review and push preview
+                Save code to GitHub
               </h2>
               <button
                 type="button"
@@ -827,7 +961,7 @@ export function AIWorkspace({
               <>
                 <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 14px' }}>
                   {getStoredToken() ? (
-                    <>You are about to push <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.unpublishedChanges} preview {selectedWebsite.unpublishedChanges === 1 ? 'change' : 'changes'}</strong> for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong> to the {selectedWebsite.provider} preview branch. This does not publish the live site.</>
+                    <>Save the current code for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong> to a GitHub branch. The live website will not change until you deploy or merge it.</>
                   ) : (
                     <>Demo mode has <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.unpublishedChanges} preview {selectedWebsite.unpublishedChanges === 1 ? 'change' : 'changes'}</strong> for <strong style={{ color: 'var(--text-primary)' }}>{selectedWebsite.name}</strong>. Nothing will be pushed or published.</>
                   )}
@@ -848,9 +982,40 @@ export function AIWorkspace({
                     Source: <span className="morf-mono">{selectedWebsite.repoOrSource}</span>
                   </div>
                   <div style={{ marginTop: 4 }}>
-                    Target URL: <span className="morf-mono">{selectedWebsite.url}</span>
+                    Current live site: <span className="morf-mono">{selectedWebsite.url || 'Not added yet'}</span>
                   </div>
                 </div>
+
+                {getStoredToken() && <div style={{ display: 'flex', flexDirection: 'column', gap: 11, marginBottom: 18 }}>
+                  <div className="morf-field">
+                    <label className="morf-label" htmlFor="github-save-mode">GitHub destination</label>
+                    <select id="github-save-mode" className="morf-select" value={githubSaveMode} onChange={(event) => setGithubSaveMode(event.target.value as 'existing' | 'create')}>
+                      <option value="existing">Update an existing repository</option>
+                      <option value="create">Create a new repository</option>
+                    </select>
+                  </div>
+                  {githubSaveMode === 'existing' ? <div className="morf-field">
+                    <label className="morf-label" htmlFor="github-repository">Repository (owner/name)</label>
+                    <input id="github-repository" className="morf-input morf-mono" placeholder="owner/project" value={githubRepository} onChange={(event) => setGithubRepository(event.target.value)} />
+                  </div> : <>
+                    <div className="morf-field">
+                      <label className="morf-label" htmlFor="github-new-name">New repository name</label>
+                      <input id="github-new-name" className="morf-input morf-mono" value={newRepositoryName} onChange={(event) => setNewRepositoryName(event.target.value)} />
+                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-secondary)', fontSize: 12 }}>
+                      <input type="checkbox" checked={githubPrivate} onChange={(event) => setGithubPrivate(event.target.checked)} />
+                      Keep the new repository private
+                    </label>
+                  </>}
+                  <div className="morf-field">
+                    <label className="morf-label" htmlFor="github-write-token">GitHub token {hasGitHubRepository(selectedWebsite) ? '(optional if already connected)' : ''}</label>
+                    <input id="github-write-token" type="password" autoComplete="off" className="morf-input morf-mono" placeholder={hasGitHubRepository(selectedWebsite) ? 'Paste a token to connect or replace access' : 'Required to create a repository'} value={githubToken} onChange={(event) => setGithubToken(event.target.value)} />
+                    <small style={{ color: 'var(--text-muted)', fontSize: 10 }}>
+                      Morf stores a supplied token encrypted for future saves. A classic token needs <code>repo</code> for private repositories or <code>public_repo</code> for public ones. A fine-grained token needs <code>Repository creation: write</code> or <code>Administration: write</code>; pushing code also needs contents write access.{' '}
+                      <a href="https://docs.github.com/en/rest/repos/repos#create-a-repository-for-the-authenticated-user" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'underline' }}>GitHub permission details</a>.
+                    </small>
+                  </div>
+                </div>}
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
                   <button
@@ -861,8 +1026,8 @@ export function AIWorkspace({
                     Keep Editing
                   </button>
                   <button type="button" className="btn btn-primary" onClick={handleConfirmDeploy}>
-                    <Rocket size={14} />
-                    {getStoredToken() ? 'Push Preview Branch' : 'Done'}
+                    <FolderGit2 size={14} />
+                    {getStoredToken() ? 'Save preview branch' : 'Close demo'}
                   </button>
                 </div>
               </>
@@ -879,7 +1044,7 @@ export function AIWorkspace({
                   Pushing the preview branch…
                 </p>
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-                  GitHub is receiving the preview branch. The live site stays as it is.
+                  GitHub is receiving your code on a preview branch. The live website stays as it is.
                 </p>
               </div>
             )}
@@ -902,17 +1067,23 @@ export function AIWorkspace({
             {deployState === 'done' && (
               <div style={{ padding: '20px 8px', textAlign: 'center' }}>
                 <CheckCircle2 size={30} color="var(--success)" style={{ marginBottom: 10 }} />
-                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{getStoredToken() ? 'Preview branch pushed' : 'Demo preview only'}</p>
+                <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{getStoredToken() ? 'Code saved to GitHub' : 'Demo preview only'}</p>
                 <p style={{ margin: '0 0 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>
                   {deployMessage}
                 </p>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowDeployModal(false)}
-                >
-                  Done
-                </button>
+                <div className="morf-deploy-success-actions">
+                  {savedRepositoryUrl && <a href={savedRepositoryUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary">
+                    <ExternalLink size={14} />
+                    Open GitHub repository
+                  </a>}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setShowDeployModal(false)}
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
             )}
           </div>

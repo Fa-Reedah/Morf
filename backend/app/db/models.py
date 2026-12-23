@@ -20,6 +20,7 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -40,9 +41,13 @@ class ConnectedWebsite(Base):
         String(36), ForeignKey('users.id', ondelete='CASCADE'), index=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    url: Mapped[str] = mapped_column(String(500), nullable=False)
+    url: Mapped[str] = mapped_column(String(500), nullable=False, default='')
     repo_or_source: Mapped[str] = mapped_column(String(255), nullable=False)
     provider: Mapped[str] = mapped_column(String(50), default='GitHub', nullable=False)
+    source_type: Mapped[str] = mapped_column(String(32), default='repository', nullable=False)
+    hosting_provider: Mapped[str] = mapped_column(String(32), default='none', nullable=False)
+    hosting_project_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    encrypted_host_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     framework: Mapped[str] = mapped_column(String(80), default='Next.js', nullable=False)
     status: Mapped[str] = mapped_column(String(32), default='connected', nullable=False)
     encrypted_token: Mapped[str | None] = mapped_column(Text, nullable=True)

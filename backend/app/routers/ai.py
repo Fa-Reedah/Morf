@@ -148,7 +148,7 @@ def submit_ai_edit(
         plain_details = [summary.strip()[:320]]
     assistant_content = reply
     if ai_status == 'applied':
-        assistant_content = f"{reply}\n\nIn plain language:\n" + '\n'.join(f'• {detail}' for detail in plain_details)
+        assistant_content = f"{reply}\n\nChanges made:\n" + '\n'.join(f'• {detail}' for detail in plain_details)
 
     assistant_msg = ChatMessage(
         website_id=site.id,

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Activity,
+  ChevronDown,
   CheckCircle2,
   Clock,
   ExternalLink,
@@ -12,10 +12,11 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Pencil,
+  Pin,
+  PinOff,
   Plus,
   Settings,
-  Trash2,
+  Search,
   X,
 } from 'lucide-react'
 import {
@@ -29,16 +30,158 @@ import {
 } from './data/morfData'
 import {
   activityApi,
+  ApiError,
   authApi,
   getStoredToken,
   setStoredToken,
   websitesApi,
 } from './lib/api'
-import { AIWorkspace } from './components/AIWorkspace'
+import { AIWorkspace, WorkspaceLayoutIcon } from './components/AIWorkspace'
 import { AuthView } from './components/AuthView'
 import { ConnectWebsiteModal } from './components/ConnectWebsiteModal'
+import { VerticalResizeHandle } from './components/VerticalResizeHandle'
 
 type NavTab = 'overview' | 'websites' | 'history' | 'settings'
+type ProjectConfigTab = 'general' | 'source' | 'deployment' | 'workspace'
+
+type AppRoute = { tab: NavTab; editorId: string | null }
+
+function readAppRoute(): AppRoute {
+  const parts = window.location.hash.replace(/^#\/?/, '').split('/').filter(Boolean)
+  if (parts[0] === 'editor' && parts[1]) return { tab: 'websites', editorId: decodeURIComponent(parts[1]) }
+  const tab = parts[0]
+  return {
+    tab: tab === 'websites' || tab === 'history' || tab === 'settings' ? tab : 'overview',
+    editorId: null,
+  }
+}
+
+function AppSidebar({
+  user, websites, activeTab, pinned, mobileOpen, editorMode = false, onTogglePin, onToggleSidebar, onSidebarMouseEnter, onSidebarMouseLeave, onNavigate, onOpenEditor, onSignOut,
+}: {
+  user: { name: string; username: string; email?: string }
+  websites: ConnectedWebsite[]
+  activeTab: NavTab
+  pinned: boolean
+  mobileOpen: boolean
+  editorMode?: boolean
+  onTogglePin: () => void
+  onToggleSidebar?: () => void
+  onSidebarMouseEnter?: () => void
+  onSidebarMouseLeave?: () => void
+  onNavigate: (tab: NavTab) => void
+  onOpenEditor: (id: string) => void
+  onSignOut: () => void
+}) {
+  const [searchQuery, setSearchQuery] = useState('')
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={16} /> },
+    { id: 'websites', label: 'Projects', icon: <Globe size={16} /> },
+    { id: 'history', label: 'Activity', icon: <History size={16} /> },
+    { id: 'settings', label: 'Settings', icon: <Settings size={16} /> },
+  ]
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const visibleNav = navItems.filter((item) => item.label.toLowerCase().includes(normalizedQuery))
+  const visibleProjects = websites.filter((site) => site.name.toLowerCase().includes(normalizedQuery))
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+  return (
+    <aside
+      className={`morf-sidebar ${editorMode ? 'is-editor-sidebar' : ''} ${mobileOpen ? 'is-open' : ''} ${pinned || mobileOpen ? 'is-pinned' : 'is-collapsed'}`}
+      onMouseEnter={editorMode ? onSidebarMouseEnter : undefined}
+      onMouseLeave={editorMode ? (event) => {
+        const target = event.relatedTarget
+        if (target instanceof Element && target.closest('.morf-sidebar-resize-handle')) return
+        onSidebarMouseLeave?.()
+      } : undefined}
+    >
+      <button
+        type="button"
+        className="morf-sidebar-toggle"
+        onClick={onToggleSidebar ?? onTogglePin}
+        aria-label={editorMode && (pinned || mobileOpen) ? 'Close sidebar' : 'Open sidebar'}
+        title={editorMode && (pinned || mobileOpen) ? 'Close sidebar' : 'Open sidebar'}
+      >
+        {editorMode
+          ? <WorkspaceLayoutIcon chatWidthPct={pinned || mobileOpen ? 20 : 0} previewFull={!pinned && !mobileOpen} />
+          : <Menu size={17} />}
+      </button>
+      <div className="morf-sidebar-content">
+      <div className="morf-sidebar-top">
+        <button type="button" className="morf-brand" onClick={() => onNavigate('overview')} aria-label="Go to overview">
+          <span className="morf-brand-mark"><span className="morf-brand-letter">m</span></span>
+          <span className="morf-brand-copy"><strong>{user.username || user.name}</strong><small>Morf</small></span>
+        </button>
+        <button type="button" className="morf-sidebar-pin" onClick={onTogglePin} aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar open'} title={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}>
+          {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+        </button>
+      </div>
+      <label className="morf-sidebar-search">
+        <Search size={15} />
+        <input ref={searchInputRef} value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search Morf…" aria-label="Search projects and pages" />
+        <kbd>Ctrl K</kbd>
+      </label>
+      <div className="morf-sidebar-team">
+        <span className="morf-sidebar-team-avatar">{(user.username || user.name).slice(0, 1).toUpperCase()}</span>
+        <span>Me</span>
+        <ChevronDown size={14} />
+      </div>
+      <nav className="morf-nav" aria-label="Main navigation">
+        <div className="morf-sidebar-section-title">Workspace</div>
+        {visibleNav.map((item) => (
+          <button key={item.id} type="button" className={`morf-nav-item ${activeTab === item.id ? 'is-active' : ''}`} onClick={() => onNavigate(item.id)} aria-label={item.label} title={item.label}>
+            {item.icon}<span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="morf-sidebar-projects">
+        <div className="morf-sidebar-section-title">Projects</div>
+        {visibleProjects.map((site) => (
+          <button key={site.id} type="button" className="morf-sidebar-project" onClick={() => onOpenEditor(site.id)} title={`Open ${site.name}`}>
+            <FolderGit2 size={15} />
+            <span>{site.name}</span>
+          </button>
+        ))}
+        {normalizedQuery && visibleNav.length === 0 && visibleProjects.length === 0 && <p className="morf-sidebar-no-results">No matches found.</p>}
+      </div>
+      <div className="morf-sidebar-footer">
+        <div className="morf-user-card" title={user.name}>
+          <div className="morf-avatar">{user.name.slice(0, 1).toUpperCase()}</div>
+          <div className="morf-user-meta"><div className="morf-user-name">{user.name}</div><div className="morf-user-role">{user.email || `@${user.username}`}</div></div>
+        </div>
+        <button type="button" className="morf-nav-item" onClick={onSignOut} aria-label="Sign out" title="Sign out"><LogOut size={15} /><span>Sign out</span></button>
+      </div>
+      </div>
+    </aside>
+  )
+}
+
+function ProjectPageTabs({ activeTab, onNavigate }: { activeTab: NavTab; onNavigate: (tab: NavTab) => void }) {
+  const tabs: { id: NavTab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'websites', label: 'Projects' },
+    { id: 'history', label: 'Activity' },
+    { id: 'settings', label: 'Settings' },
+  ]
+  return (
+    <nav className="morf-project-tabs" aria-label="Project sections">
+      {tabs.map((tab) => (
+        <button key={tab.id} type="button" className={activeTab === tab.id ? 'is-active' : ''} onClick={() => onNavigate(tab.id)}>
+          {tab.label}
+        </button>
+      ))}
+    </nav>
+  )
+}
 
 function ProviderIcon({ provider }: { provider: string }) {
   if (provider === 'GitHub') return <FolderGit2 size={15} />
@@ -48,19 +191,70 @@ function ProviderIcon({ provider }: { provider: string }) {
 
 export function App() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(getStoredToken()))
-  const [user, setUser] = useState({ name: 'Fareedah', email: 'fareedah@morf.dev' })
-  const [activeTab, setActiveTab] = useState<NavTab>('overview')
+  const [user, setUser] = useState({ name: 'Fareedah', username: 'fareedah', email: 'fareedah@morf.dev' })
+  const initialRoute = readAppRoute()
+  const [activeTab, setActiveTab] = useState<NavTab>(initialRoute.tab)
   const [websites, setWebsites] = useState<ConnectedWebsite[]>(() =>
     getStoredToken() ? [] : INITIAL_WEBSITES,
   )
   const [activity, setActivity] = useState<ActivityItem[]>(() =>
     getStoredToken() ? [] : INITIAL_ACTIVITY,
   )
-  const [editingSiteId, setEditingSiteId] = useState<string | null>(null)
+  const [editingSiteId, setEditingSiteId] = useState<string | null>(initialRoute.editorId)
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialRoute.editorId ?? INITIAL_WEBSITES[0]?.id ?? null)
+  const [projectConfigTab, setProjectConfigTab] = useState<ProjectConfigTab>('general')
   const [showConnectModal, setShowConnectModal] = useState(false)
   const [editingDetailsSite, setEditingDetailsSite] = useState<ConnectedWebsite | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [sidebarPinned, setSidebarPinned] = useState(() => localStorage.getItem('morf_sidebar_pinned') === 'true')
+  const [editorSidebarOpen, setEditorSidebarOpen] = useState(true)
+  const [editorSidebarPinned, setEditorSidebarPinned] = useState(true)
+  const [editorSidebarWidthPct, setEditorSidebarWidthPct] = useState(20)
   const [settingsSaved, setSettingsSaved] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<'profile' | 'projects'>('profile')
+  const editorReturnTab = useRef<NavTab>(initialRoute.tab)
+  const editorSidebarHideTimer = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (editorSidebarHideTimer.current !== null) window.clearTimeout(editorSidebarHideTimer.current)
+  }, [])
+
+  const navigateToTab = (tab: NavTab) => {
+    editorReturnTab.current = tab
+    window.history.pushState({ morfRoute: true }, '', `#/${tab}`)
+    setActiveTab(tab)
+    setEditingSiteId(null)
+    setMobileNavOpen(false)
+  }
+
+  const openEditor = (id: string) => {
+    editorReturnTab.current = activeTab
+    window.history.pushState({ morfRoute: true }, '', `#/editor/${encodeURIComponent(id)}`)
+    setEditingSiteId(id)
+    setMobileNavOpen(false)
+  }
+
+  const toggleSidebarPin = () => {
+    setSidebarPinned((current) => {
+      localStorage.setItem('morf_sidebar_pinned', String(!current))
+      return !current
+    })
+  }
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const route = readAppRoute()
+      setActiveTab(route.tab)
+      setEditingSiteId(route.editorId)
+      if (!route.editorId) editorReturnTab.current = route.tab
+    }
+    window.addEventListener('popstate', syncRoute)
+    window.addEventListener('hashchange', syncRoute)
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+      window.removeEventListener('hashchange', syncRoute)
+    }
+  }, [])
 
   const syncFromBackend = useCallback(async () => {
     if (!getStoredToken()) return
@@ -70,7 +264,7 @@ export function App() {
         websitesApi.list(),
         activityApi.list(),
       ])
-      setUser({ name: me.name, email: me.email })
+      setUser({ name: me.name, username: me.username, email: me.email })
       setWebsites((prev) =>
         siteRows.map((row) => {
           const existing = prev.find((p) => p.id === row.id)
@@ -79,9 +273,11 @@ export function App() {
       )
       setActivity(actRows.map(mapBackendActivity))
       setIsAuthenticated(true)
-    } catch {
-      setStoredToken(null)
-      setIsAuthenticated(false)
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setStoredToken(null)
+        setIsAuthenticated(false)
+      }
     }
   }, [])
 
@@ -91,7 +287,7 @@ export function App() {
     Promise.all([authApi.me(), websitesApi.list(), activityApi.list()])
       .then(([me, siteRows, actRows]) => {
         if (cancelled) return
-        setUser({ name: me.name, email: me.email })
+        setUser({ name: me.name, username: me.username, email: me.email })
         setWebsites((prev) =>
           siteRows.map((row) => {
             const existing = prev.find((p) => p.id === row.id)
@@ -101,10 +297,12 @@ export function App() {
         setActivity(actRows.map(mapBackendActivity))
         setIsAuthenticated(true)
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return
-        setStoredToken(null)
-        setIsAuthenticated(false)
+        if (err instanceof ApiError && err.status === 401) {
+          setStoredToken(null)
+          setIsAuthenticated(false)
+        }
       })
     return () => {
       cancelled = true
@@ -114,8 +312,8 @@ export function App() {
   if (!isAuthenticated) {
     return (
       <AuthView
-        onAuthenticated={(name, email) => {
-          setUser({ name, email })
+        onAuthenticated={(name, email, username) => {
+          setUser({ name, email, username })
           setIsAuthenticated(true)
           if (getStoredToken()) {
             void syncFromBackend()
@@ -129,6 +327,8 @@ export function App() {
   }
 
   const editingSite = websites.find((w) => w.id === editingSiteId) ?? null
+  const editorSidebarExpanded = editorSidebarOpen || editorSidebarPinned
+  const selectedProject = websites.find((site) => site.id === selectedProjectId) ?? websites[0] ?? null
 
   const handleApplyEdit = (
     websiteId: string,
@@ -183,30 +383,72 @@ export function App() {
       }
     }
     setWebsites((prev) => prev.filter((w) => w.id !== websiteId))
-    if (editingSiteId === websiteId) setEditingSiteId(null)
+    if (editingSiteId === websiteId) navigateToTab('websites')
   }
 
   if (editingSite) {
     return (
-      <AIWorkspace
-        websites={websites}
-        selectedWebsite={editingSite}
-        onSelectWebsite={(id) => setEditingSiteId(id)}
-        onBack={() => setEditingSiteId(null)}
-        onApplyEdit={handleApplyEdit}
-        onRefreshData={() => void syncFromBackend()}
-      />
+      <div className={`morf-shell morf-editor-shell ${editorSidebarExpanded ? 'has-editor-sidebar' : ''}`} style={{ '--morf-sidebar-width': `${editorSidebarWidthPct}%` } as React.CSSProperties}>
+        <AppSidebar
+          user={user} websites={websites} activeTab={activeTab} pinned={editorSidebarPinned} mobileOpen={editorSidebarOpen} editorMode
+          onToggleSidebar={() => {
+            if (editorSidebarOpen || editorSidebarPinned) {
+              setEditorSidebarOpen(false)
+              setEditorSidebarPinned(false)
+            } else setEditorSidebarOpen(true)
+          }}
+          onTogglePin={() => {
+            const nextPinned = !editorSidebarPinned
+            setEditorSidebarPinned(nextPinned)
+            setEditorSidebarOpen(true)
+          }}
+          onSidebarMouseEnter={() => {
+            if (editorSidebarHideTimer.current !== null) window.clearTimeout(editorSidebarHideTimer.current)
+            editorSidebarHideTimer.current = null
+            if (!editorSidebarPinned) setEditorSidebarOpen(true)
+          }}
+          onSidebarMouseLeave={() => {
+            if (editorSidebarPinned) return
+            if (editorSidebarHideTimer.current !== null) window.clearTimeout(editorSidebarHideTimer.current)
+            editorSidebarHideTimer.current = window.setTimeout(() => setEditorSidebarOpen(false), 360)
+          }}
+          onNavigate={navigateToTab} onOpenEditor={openEditor}
+          onSignOut={() => { authApi.logout(); setIsAuthenticated(false) }}
+        />
+        {editorSidebarExpanded && (
+          <VerticalResizeHandle
+            className="morf-sidebar-resize-handle"
+            label="Resize sidebar"
+            position={editorSidebarWidthPct}
+            min={14}
+            max={34}
+            onResize={setEditorSidebarWidthPct}
+            onResizeEnd={() => {
+              if (editorSidebarPinned) return
+              if (editorSidebarHideTimer.current !== null) window.clearTimeout(editorSidebarHideTimer.current)
+              editorSidebarHideTimer.current = window.setTimeout(() => setEditorSidebarOpen(false), 360)
+            }}
+          />
+        )}
+        <main className="morf-editor-main">
+          <AIWorkspace
+            websites={websites}
+            selectedWebsite={editingSite}
+            sidebarExpanded={editorSidebarExpanded}
+            onSelectWebsite={openEditor}
+            onBack={() => {
+              if (window.history.state?.morfRoute) window.history.back()
+              else navigateToTab(editorReturnTab.current)
+            }}
+            onApplyEdit={handleApplyEdit}
+            onRefreshData={() => void syncFromBackend()}
+          />
+        </main>
+      </div>
     )
   }
 
   const totalUnpublished = websites.reduce((sum, w) => sum + w.unpublishedChanges, 0)
-
-  const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard size={16} /> },
-    { id: 'websites', label: 'My Websites', icon: <Globe size={16} /> },
-    { id: 'history', label: 'Activity / History', icon: <History size={16} /> },
-    { id: 'settings', label: 'Settings', icon: <Settings size={16} /> },
-  ]
 
   return (
     <div className="morf-shell">
@@ -216,7 +458,7 @@ export function App() {
           <span className="morf-brand-mark">
             <Layers size={15} />
           </span>
-          <span className="morf-brand-name">Morf</span>
+          <span className="morf-brand-name">{user.username}</span>
         </div>
         <button
           type="button"
@@ -228,62 +470,26 @@ export function App() {
         </button>
       </div>
 
-      {/* Left Sidebar */}
-      <aside className={`morf-sidebar ${mobileNavOpen ? 'is-open' : ''}`}>
-        <div
-          className="morf-brand"
-          onClick={() => {
-            setActiveTab('overview')
-            setMobileNavOpen(false)
-          }}
-        >
-          <span className="morf-brand-mark">
-            <Layers size={15} />
-          </span>
-          <span className="morf-brand-name">Morf</span>
-        </div>
-
-        <nav className="morf-nav" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`morf-nav-item ${activeTab === item.id ? 'is-active' : ''}`}
-              onClick={() => {
-                setActiveTab(item.id)
-                setMobileNavOpen(false)
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="morf-sidebar-footer">
-          <div className="morf-user-card">
-            <div className="morf-avatar">{user.name.slice(0, 1).toUpperCase()}</div>
-            <div className="morf-user-meta">
-              <div className="morf-user-name">{user.name}</div>
-              <div className="morf-user-role">Morf workspace</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="morf-nav-item"
-            onClick={() => {
-              authApi.logout()
-              setIsAuthenticated(false)
-            }}
-          >
-            <LogOut size={15} />
-            <span>Sign out</span>
-          </button>
-        </div>
-      </aside>
+      <AppSidebar
+        user={user} websites={websites} activeTab={activeTab} pinned={sidebarPinned} mobileOpen={mobileNavOpen}
+        onTogglePin={toggleSidebarPin} onNavigate={navigateToTab} onOpenEditor={openEditor}
+        onSignOut={() => { authApi.logout(); setIsAuthenticated(false) }}
+      />
 
       {/* Main Content */}
       <main className="morf-main">
+        <div className="morf-project-topbar">
+          <div className="morf-project-breadcrumbs">
+            <button type="button" onClick={() => navigateToTab('websites')}>Projects</button>
+            <span>/</span>
+            <strong>{activeTab === 'websites' && selectedProject ? selectedProject.name : user.username}</strong>
+          </div>
+          <span className="morf-project-status" title={getStoredToken() ? 'Your Morf account is signed in.' : 'This is an offline demo; changes are not saved online.'}>
+            <i className={getStoredToken() ? 'is-connected' : ''} />
+            {getStoredToken() ? 'Account connected' : 'Offline demo'}
+          </span>
+        </div>
+        <div className="morf-main-inner">
         {/* OVERVIEW / DASHBOARD */}
         {activeTab === 'overview' && (
           <>
@@ -296,9 +502,6 @@ export function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="morf-demo-banner">
-                  {getStoredToken() ? 'Connected to API' : 'Demo workspace'}
-                </span>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -309,6 +512,8 @@ export function App() {
                 </button>
               </div>
             </header>
+
+            <ProjectPageTabs activeTab={activeTab} onNavigate={navigateToTab} />
 
             <h2 className="morf-section-title">Overall Activity</h2>
 
@@ -358,7 +563,7 @@ export function App() {
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      onClick={() => setActiveTab('history')}
+                      onClick={() => navigateToTab('history')}
                     >
                       View all
                     </button>
@@ -436,26 +641,24 @@ export function App() {
 
                     <div className="morf-site-meta-list">
                       <div className="morf-site-meta-row">
-                        <a
-                          href={site.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${site.name} in a new tab`}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 9,
-                            color: 'inherit',
-                          }}
-                        >
-                          <ExternalLink size={14} />
-                          <span className="morf-mono">{site.url.replace('https://', '')}</span>
-                        </a>
+                        {site.url ? (
+                          <a
+                            href={site.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${site.name} in a new tab`}
+                            className="morf-site-url-link"
+                            title={site.url}
+                          >
+                            <ExternalLink size={14} />
+                            <span className="morf-mono">{site.url.replace(/^https?:\/\//, '')}</span>
+                          </a>
+                        ) : <span style={{ color: 'var(--text-muted)' }}>No live site connected</span>}
                       </div>
                       <div className="morf-site-meta-row">
                         <GitBranch size={14} />
-                        <span>
-                          {site.framework} · {site.provider}
+                        <span title="Morf detects this project type from its files. You do not need to choose it.">
+                          {site.framework} · {site.hostingProvider && site.hostingProvider !== 'none' ? site.hostingProvider : site.provider}
                         </span>
                       </div>
                       <div className="morf-site-meta-row">
@@ -472,7 +675,7 @@ export function App() {
                       type="button"
                       className="btn btn-secondary"
                       style={{ width: '100%' }}
-                      onClick={() => setEditingSiteId(site.id)}
+                      onClick={() => openEditor(site.id)}
                     >
                       Open Morf editor <span aria-hidden="true">↗</span>
                     </button>
@@ -486,101 +689,127 @@ export function App() {
         {/* MY WEBSITES */}
         {activeTab === 'websites' && (
           <>
-            <header className="morf-header-row">
+            <button type="button" className="morf-project-overview-link" onClick={() => navigateToTab('overview')}>
+              <span aria-hidden="true">↶</span> Project overview
+            </button>
+            <header className="morf-config-page-header">
               <div>
-                <h1 className="morf-welcome-title">My Websites</h1>
-                <p className="morf-welcome-subtitle">
-                  Pick a project, try a design direction, and keep an eye on the real code changes.
-                </p>
+                <h1 className="morf-welcome-title">Project configuration</h1>
+                <p className="morf-welcome-subtitle">Manage the code, preview, and editing workspace for your project.</p>
               </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setShowConnectModal(true)}
-              >
-                <Plus size={16} />
-                Connect Website
+              <button type="button" className="btn btn-primary" onClick={() => { setEditingDetailsSite(null); setShowConnectModal(true) }}>
+                <Plus size={16} /> Connect project
               </button>
             </header>
 
-            {websites.length === 0 ? (
-              <div className="morf-card" style={{ textAlign: 'center', padding: '48px 24px' }}>
-                <p style={{ margin: '0 0 16px', color: 'var(--text-muted)' }}>
-                  No websites connected yet.
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowConnectModal(true)}
-                >
-                  <Plus size={16} />
-                  Connect Website
+            <nav className="morf-project-tabs morf-config-tabs" aria-label="Project configuration sections">
+              {([
+                ['general', 'General'],
+                ['source', 'Code & repository'],
+                ['deployment', 'Live preview'],
+                ['workspace', 'AI workspace'],
+              ] as [ProjectConfigTab, string][]).map(([tab, label]) => (
+                <button key={tab} type="button" className={projectConfigTab === tab ? 'is-active' : ''} onClick={() => setProjectConfigTab(tab)}>
+                  {label}
                 </button>
-              </div>
-            ) : (
-              <div className="morf-grid-3">
+              ))}
+            </nav>
+
+            <div className="morf-project-config-layout">
+              <aside className="morf-project-list-nav" aria-label="Your projects">
+                <h2>Your projects</h2>
                 {websites.map((site) => (
-                  <article key={site.id} className="morf-card morf-card-interactive">
-                    <div className="morf-site-card-header">
-                      <div className="morf-site-title-wrap">
-                        <span className="morf-site-icon">
-                          <ProviderIcon provider={site.provider} />
-                        </span>
-                        <h3 className="morf-site-name">{site.name}</h3>
-                      </div>
-                      <span className="morf-badge morf-badge-neutral">{site.framework}</span>
-                    </div>
-
-                    <div className="morf-site-meta-list">
-                      <div className="morf-site-meta-row">
-                        <Globe size={14} />
-                        <span className="morf-mono">{site.url}</span>
-                      </div>
-                      <div className="morf-site-meta-row">
-                        <FolderGit2 size={14} />
-                        <span className="morf-mono">{site.repoOrSource}</span>
-                      </div>
-                      <div className="morf-site-meta-row">
-                        <Activity size={14} />
-                        <span>Last deployed {site.lastDeployed}</span>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ flex: 1 }}
-                        onClick={() => setEditingSiteId(site.id)}
-                      >
-                        Open Editor
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => {
-                          setEditingDetailsSite(site)
-                          setShowConnectModal(true)
-                        }}
-                        aria-label={`Edit details for ${site.name}`}
-                        title="Edit website details"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleDisconnectWebsite(site.id)}
-                        aria-label={`Disconnect ${site.name}`}
-                        title="Disconnect website"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </article>
+                  <button key={site.id} type="button" className={selectedProject?.id === site.id ? 'is-active' : ''} onClick={() => setSelectedProjectId(site.id)}>
+                    <span className="morf-site-icon"><ProviderIcon provider={site.provider} /></span>
+                    <span className="morf-project-list-name">{site.name}</span>
+                  </button>
                 ))}
-              </div>
-            )}
+                {websites.length === 0 && <p className="morf-project-list-empty">Connected projects will appear here.</p>}
+              </aside>
+
+              {selectedProject ? (
+                <section className="morf-project-config-content" aria-live="polite">
+                  <div className="morf-config-section-heading">
+                    <div>
+                      <h2>{projectConfigTab === 'general' ? selectedProject.name : projectConfigTab === 'source' ? 'Code & repository' : projectConfigTab === 'deployment' ? 'Live preview' : 'AI workspace'}</h2>
+                      <p>{projectConfigTab === 'general' ? 'Project details and current connection status.' : projectConfigTab === 'source' ? 'The editable source Morf uses to prepare code changes.' : projectConfigTab === 'deployment' ? 'The live site users can open while you work on changes.' : 'Open the editor to ask for changes and review the result.'}</p>
+                    </div>
+                    <span className={`morf-config-status ${selectedProject.status === 'connected' ? 'is-connected' : ''}`}><i />{selectedProject.status === 'connected' ? 'Connected' : selectedProject.status}</span>
+                  </div>
+
+                  {projectConfigTab === 'general' && (
+                    <article className="morf-config-card">
+                      <h3>Project overview</h3>
+                      <p className="morf-config-description">This project brings its editable code and optional live website together in one Morf workspace.</p>
+                      <dl className="morf-config-details">
+                        <div><dt>Project name</dt><dd>{selectedProject.name}</dd></div>
+                        <div><dt>Code source</dt><dd>{selectedProject.repoOrSource || 'Source not connected'}</dd></div>
+                        <div><dt>Framework</dt><dd>{selectedProject.framework || 'Detected from project files'}</dd></div>
+                        <div><dt>Live preview</dt><dd>{selectedProject.url ? <a href={selectedProject.url} target="_blank" rel="noopener noreferrer">Open deployed site <ExternalLink size={13} /></a> : 'No deployed site connected'}</dd></div>
+                      </dl>
+                      <div className="morf-config-actions">
+                        <button type="button" className="btn btn-primary" onClick={() => openEditor(selectedProject.id)}>Open AI workspace</button>
+                        <button type="button" className="btn btn-secondary" onClick={() => { setEditingDetailsSite(selectedProject); setShowConnectModal(true) }}>Edit project details</button>
+                      </div>
+                    </article>
+                  )}
+
+                  {projectConfigTab === 'source' && (
+                    <article className="morf-config-card">
+                      <h3>Repository</h3>
+                      <p className="morf-config-description">Morf uses this project source to understand and prepare edits. A live website can be connected separately for previewing those changes.</p>
+                      <dl className="morf-config-details">
+                        <div><dt>Current source</dt><dd>{selectedProject.repoOrSource || 'Not connected'}</dd></div>
+                        <div><dt>Source type</dt><dd>{selectedProject.sourceType === 'paste' ? 'Pasted code' : selectedProject.sourceType === 'upload' ? 'Uploaded project files' : 'Git repository'}</dd></div>
+                        <div><dt>Provider</dt><dd>{selectedProject.provider}</dd></div>
+                        <div><dt>Framework</dt><dd>{selectedProject.framework || 'Detected from project files'}</dd></div>
+                      </dl>
+                      <div className="morf-config-actions">
+                        <button type="button" className="btn btn-primary" onClick={() => openEditor(selectedProject.id)}>Open project files</button>
+                        <button type="button" className="btn btn-secondary" onClick={() => { setEditingDetailsSite(selectedProject); setShowConnectModal(true) }}>Change source</button>
+                      </div>
+                    </article>
+                  )}
+
+                  {projectConfigTab === 'deployment' && (
+                    <article className="morf-config-card">
+                      <h3>Deployment and preview</h3>
+                      <p className="morf-config-description">Use the deployed address to see the real site. Morf keeps the editable project source linked alongside it.</p>
+                      <dl className="morf-config-details">
+                        <div><dt>Live site</dt><dd>{selectedProject.url ? <a className="morf-config-long-value" href={selectedProject.url} target="_blank" rel="noopener noreferrer">{selectedProject.url}<ExternalLink size={13} /></a> : 'No deployed site connected'}</dd></div>
+                        <div><dt>Hosting provider</dt><dd>{selectedProject.hostingProvider || (selectedProject.provider === 'Vercel' || selectedProject.provider === 'Netlify' ? selectedProject.provider : 'Not connected')}</dd></div>
+                        <div><dt>Last deployed</dt><dd>{selectedProject.lastDeployed === 'Not yet deployed' ? 'Not deployed yet' : selectedProject.lastDeployed}</dd></div>
+                        <div><dt>Changes waiting</dt><dd>{selectedProject.unpublishedChanges}</dd></div>
+                      </dl>
+                      <div className="morf-config-actions">
+                        {selectedProject.url && <a className="btn btn-primary" href={selectedProject.url} target="_blank" rel="noopener noreferrer">Open live site <ExternalLink size={14} /></a>}
+                        <button type="button" className="btn btn-secondary" onClick={() => openEditor(selectedProject.id)}>Preview in Morf</button>
+                      </div>
+                    </article>
+                  )}
+
+                  {projectConfigTab === 'workspace' && (
+                    <article className="morf-config-card">
+                      <h3>AI editing workspace</h3>
+                      <p className="morf-config-description">Ask Morf to update the project, inspect the code changes, and preview the result before saving changes back to GitHub.</p>
+                      <div className="morf-workspace-summary">
+                        <span className="morf-site-icon"><FolderGit2 size={16} /></span>
+                        <div><strong>{selectedProject.name}</strong><span>{selectedProject.repoOrSource || 'Project source connected'}</span></div>
+                      </div>
+                      <div className="morf-config-actions"><button type="button" className="btn btn-primary" onClick={() => openEditor(selectedProject.id)}>Open AI workspace</button></div>
+                    </article>
+                  )}
+                </section>
+              ) : (
+                <section className="morf-project-config-content morf-project-empty">
+                  <div className="morf-config-card">
+                    <h2>Connect your first project</h2>
+                    <p className="morf-config-description">Add a repository, upload project files, or paste code. You can attach a deployed site for a live preview too.</p>
+                    <button type="button" className="btn btn-primary" onClick={() => setShowConnectModal(true)}><Plus size={16} /> Connect project</button>
+                  </div>
+                </section>
+              )}
+            </div>
           </>
         )}
 
@@ -595,6 +824,8 @@ export function App() {
                 </p>
               </div>
             </header>
+
+            <ProjectPageTabs activeTab={activeTab} onNavigate={navigateToTab} />
 
             <div className="morf-card" style={{ padding: 0, overflow: 'hidden' }}>
               {activity.length === 0 ? (
@@ -687,15 +918,29 @@ export function App() {
           <>
             <header className="morf-header-row">
               <div>
-                <h1 className="morf-welcome-title">Settings</h1>
+                <h1 className="morf-welcome-title">Project configuration</h1>
                 <p className="morf-welcome-subtitle">
                   Account profile, connected website management, and workspace preferences.
                 </p>
               </div>
             </header>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 680 }}>
-              <section className="morf-card">
+            <ProjectPageTabs activeTab={activeTab} onNavigate={navigateToTab} />
+
+            <div className="morf-settings-layout">
+              <aside className="morf-settings-nav" aria-label="Project settings sections">
+                <h2>Configuration</h2>
+                <button type="button" className={settingsSection === 'profile' ? 'is-active' : ''} onClick={() => {
+                  setSettingsSection('profile')
+                  document.getElementById('morf-settings-profile')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}>Account profile</button>
+                <button type="button" className={settingsSection === 'projects' ? 'is-active' : ''} onClick={() => {
+                  setSettingsSection('projects')
+                  document.getElementById('morf-settings-projects')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}>Connected projects</button>
+              </aside>
+              <div className="morf-settings-content">
+              <section id="morf-settings-profile" className="morf-card">
                 <h2 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 600 }}>
                   Developer Profile
                 </h2>
@@ -753,7 +998,7 @@ export function App() {
                 </div>
               </section>
 
-              <section className="morf-card">
+              <section id="morf-settings-projects" className="morf-card">
                 <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>
                   Connected Websites
                 </h2>
@@ -809,9 +1054,11 @@ export function App() {
                   </div>
                 )}
               </section>
+              </div>
             </div>
           </>
         )}
+        </div>
       </main>
 
       {showConnectModal && (

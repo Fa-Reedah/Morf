@@ -15,6 +15,9 @@ export type ConnectedWebsite = {
   url: string
   repoOrSource: string
   provider: ConnectionProvider
+  sourceType?: 'repository' | 'upload' | 'paste'
+  hostingProvider?: 'none' | 'Vercel' | 'Netlify'
+  hostingProjectId?: string | null
   framework: string
   status: 'connected' | 'syncing' | 'error'
   lastEdited: string
@@ -177,9 +180,12 @@ export function mapBackendWebsite(
   w: {
     id: string
     name: string
-    url: string
+    url: string | null
     repo_or_source: string
     provider: string
+    source_type?: 'repository' | 'upload' | 'paste'
+    hosting_provider?: 'none' | 'Vercel' | 'Netlify'
+    hosting_project_id?: string | null
     framework: string
     status: string
     unpublished_changes: number
@@ -191,9 +197,12 @@ export function mapBackendWebsite(
   return {
     id: w.id,
     name: w.name,
-    url: w.url,
+    url: w.url ?? '',
     repoOrSource: w.repo_or_source,
     provider: (w.provider as ConnectionProvider) || 'GitHub',
+    sourceType: w.source_type ?? 'repository',
+    hostingProvider: w.hosting_provider ?? 'none',
+    hostingProjectId: w.hosting_project_id,
     framework: w.framework,
     status: (w.status as ConnectedWebsite['status']) || 'connected',
     lastEdited: w.last_edited_at ? formatRelativeTime(w.last_edited_at) : 'Not yet edited',

@@ -5,18 +5,18 @@ import {
   Eye,
   EyeOff,
   FolderGit2,
-  Globe,
   Loader2,
 } from 'lucide-react'
 import { authApi, setStoredToken } from '../lib/api'
 
 type Props = {
-  onAuthenticated: (name: string, email: string) => void
+  onAuthenticated: (name: string, email: string, username: string) => void
 }
 
 export function AuthView({ onAuthenticated }: Props) {
   const [mode, setMode] = useState<'login' | 'signup' | 'recover'>('login')
   const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -35,8 +35,16 @@ export function AuthView({ onAuthenticated }: Props) {
     setError('')
     setNotice('')
 
-    if (!email.trim() || !email.includes('@')) {
-      setError('Enter a valid email address to continue.')
+    if (mode === 'recover' && (!email.trim() || !email.includes('@'))) {
+      setError('Enter the email address used for your account.')
+      return
+    }
+    if (mode === 'login' && !username.trim()) {
+      setError('Enter your username to continue.')
+      return
+    }
+    if (mode === 'signup' && (!email.trim() || !email.includes('@'))) {
+      setError('Enter a valid email address to create your account.')
       return
     }
 
@@ -62,6 +70,10 @@ export function AuthView({ onAuthenticated }: Props) {
       setError('Enter your full name to create an account.')
       return
     }
+    if (mode === 'signup' && !/^[A-Za-z0-9_.-]{3,50}$/.test(username.trim())) {
+      setError('Choose a username with 3–50 letters, numbers, dots, dashes, or underscores.')
+      return
+    }
 
     setLoading(true)
     try {
@@ -69,16 +81,17 @@ export function AuthView({ onAuthenticated }: Props) {
         mode === 'signup'
           ? await authApi.register({
               name: name.trim(),
+              username: username.trim(),
               email: email.trim(),
               password,
             })
           : await authApi.login({
-              email: email.trim(),
+              username: username.trim(),
               password,
             })
 
       setStoredToken(res.access_token)
-      onAuthenticated(res.user.name, res.user.email)
+      onAuthenticated(res.user.name, res.user.email, res.user.username)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.')
     } finally {
@@ -86,9 +99,9 @@ export function AuthView({ onAuthenticated }: Props) {
     }
   }
 
-  const handleDemoProvider = (provider: string) => {
+  const handleDemo = () => {
     setStoredToken(null)
-    onAuthenticated(`Fareedah (${provider})`, 'fareedah@morf.dev')
+    onAuthenticated('Fareedah', 'fareedah@morf.dev', 'fareedah')
   }
 
   return (
@@ -132,44 +145,6 @@ export function AuthView({ onAuthenticated }: Props) {
               </>
             )}
           </h1>
-
-          {mode !== 'recover' && (
-            <>
-              <div className="morf-auth-oauth-group" aria-label="Quick demo sign in">
-                <button
-                  type="button"
-                  className="morf-auth-oauth-btn"
-                  onClick={() => handleDemoProvider('GitHub')}
-                  title="Continue with GitHub (Offline Demo)"
-                  aria-label="Continue with GitHub"
-                >
-                  <FolderGit2 size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="morf-auth-oauth-btn"
-                  onClick={() => handleDemoProvider('Vercel')}
-                  title="Continue with Vercel (Offline Demo)"
-                  aria-label="Continue with Vercel"
-                >
-                  <Layers size={16} />
-                </button>
-                <button
-                  type="button"
-                  className="morf-auth-oauth-btn"
-                  onClick={() => handleDemoProvider('Demo')}
-                  title="Continue in Offline Demo"
-                  aria-label="Continue in Offline Demo"
-                >
-                  <Globe size={16} />
-                </button>
-              </div>
-
-              <div className="morf-auth-divider">
-                <span>or</span>
-              </div>
-            </>
-          )}
 
           {error && (
             <div
@@ -228,7 +203,23 @@ export function AuthView({ onAuthenticated }: Props) {
               </div>
             )}
 
-            <div className="morf-field">
+            {mode !== 'recover' && (
+              <div className="morf-field">
+                <label className="morf-auth-label" htmlFor="auth-username">
+                  Username
+                </label>
+                <input
+                  id="auth-username"
+                  className="morf-auth-input"
+                  placeholder="e.g. fareedah"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="username"
+                />
+              </div>
+            )}
+
+            {(mode === 'signup' || mode === 'recover') && <div className="morf-field">
               <label className="morf-auth-label" htmlFor="auth-email">
                 Email
               </label>
@@ -241,7 +232,8 @@ export function AuthView({ onAuthenticated }: Props) {
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
               />
-            </div>
+              {mode === 'signup' && <small style={{ color: 'var(--text-muted)', fontSize: 10 }}>Email ownership confirmation isn’t configured yet; use an address you can access for recovery.</small>}
+            </div>}
 
             {mode !== 'recover' && (
               <div className="morf-field">
@@ -291,6 +283,16 @@ export function AuthView({ onAuthenticated }: Props) {
                   : 'Send recovery link'}
             </button>
           </form>
+
+          {mode === 'login' && (
+            <div className="morf-auth-demo-option">
+              <span>Just looking around?</span>
+              <button type="button" className="morf-auth-link" onClick={handleDemo}>
+                Explore the offline demo
+              </button>
+              <small>The demo skips account sign-in and doesn’t save your work online.</small>
+            </div>
+          )}
 
           <div className="morf-auth-footer">
             {mode === 'login' && (

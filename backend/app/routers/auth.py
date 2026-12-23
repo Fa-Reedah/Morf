@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.security import (
@@ -24,15 +24,19 @@ router = APIRouter(prefix='/api/auth', tags=['auth'])
 
 @router.post('/register', response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
-    existing = db.scalar(select(User).where(User.email == payload.email.lower()))
-    if existing:
+    existing_email = db.scalar(select(User).where(User.email == payload.email.lower()))
+    existing_username = db.scalar(select(User).where(User.username == payload.username.lower()))
+    if existing_email:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail='An account with this email already exists.',
         )
+    if existing_username:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='That username is already taken.')
 
     user = User(
         name=payload.name.strip(),
+        username=payload.username.lower(),
         email=payload.email.lower(),
         hashed_password=hash_password(payload.password),
     )
@@ -46,11 +50,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 @router.post('/login', response_model=TokenResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == payload.email.lower()))
+    login_value = payload.username.strip().lower()
+    # Accounts created before usernames existed can still log in with their email.
+    user = db.scalar(select(User).where(or_(User.username == login_value, User.email == login_value)))
     if not user or not verify_password(payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='Incorrect email or password.',
+            detail='Incorrect username or password.',
         )
 
     token = create_access_token(user.id)
@@ -87,6 +93,12 @@ def update_me(
 
     if payload.name:
         current_user.name = payload.name.strip()
+
+    if payload.username and payload.username.lower() != current_user.username:
+        conflict = db.scalar(select(User).where(User.username == payload.username.lower()))
+        if conflict:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail='That username is already taken.')
+        current_user.username = payload.username.lower()
 
     db.commit()
     db.refresh(current_user)

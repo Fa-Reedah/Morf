@@ -8,6 +8,14 @@ class DeployRequest(BaseModel):
     commit_message: str | None = Field(default=None, max_length=200)
 
 
+class GitHubSaveRequest(BaseModel):
+    create_repository: bool = False
+    repository: str | None = Field(default=None, max_length=255)
+    new_repository_name: str | None = Field(default=None, max_length=100)
+    private: bool = True
+    token: str | None = Field(default=None, min_length=1, max_length=500)
+
+
 class DeployResponse(BaseModel):
     website_id: str
     status: str
@@ -15,6 +23,7 @@ class DeployResponse(BaseModel):
     pushed_to_remote: bool
     message: str
     completed_at: datetime
+    repository_url: str | None = None
 
 
 class ActivityResponse(BaseModel):
