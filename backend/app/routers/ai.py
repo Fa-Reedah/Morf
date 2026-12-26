@@ -16,10 +16,10 @@ from app.schemas.ai import (
     PreviewDiffResponse,
 )
 from app.services.ai_editor import (
+    MAX_HISTORY_MESSAGES,
     apply_workspace_edits,
     get_workspace_diff,
     run_gemini_edit,
-    select_candidate_files,
 )
 
 router = APIRouter(prefix='/api/websites/{website_id}', tags=['ai-workspace'])
@@ -64,7 +64,16 @@ def submit_ai_edit(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Workspace not initialized.')
 
     ws_dir = Path(site.workspace_path)
-    files_context = select_candidate_files(ws_dir)
+
+    # Earlier messages go to the model with every request, because the model
+    # itself remembers nothing between calls. Read them before saving the new one.
+    recent = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.website_id == site.id)
+        .order_by(ChatMessage.created_at.desc())
+        .limit(MAX_HISTORY_MESSAGES)
+    ).all()
+    history = [{'role': msg.role, 'content': msg.content} for msg in reversed(recent)]
 
     user_msg = ChatMessage(
         website_id=site.id,
@@ -79,7 +88,8 @@ def submit_ai_edit(
             instruction=payload.instruction.strip(),
             website_name=site.name,
             framework=site.framework,
-            files_context=files_context,
+            ws_dir=ws_dir,
+            history=history,
         )
     except RuntimeError as exc:
         db.rollback()
