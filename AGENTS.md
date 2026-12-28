@@ -67,9 +67,9 @@ There is no test suite yet. After a change, start the backend, exercise the affe
 
 1. Each connected site has an isolated git clone under `WORKSPACES_DIR`. Edits are committed to the branch `morf/preview`. `morf/base` is the baseline used for diffs.
 2. `POST /api/websites/{id}/ai/edit` saves the user message, loads the last 12 chat messages, and calls `run_gemini_edit`.
-3. The model gets the earlier messages, a file list, and two tools: `list_files` and `read_file`. It reads what it needs itself and should never ask the developer to paste files.
-4. The model replies with JSON: `status`, `reply`, `details`, `summary`, `edits` (each edit is a path plus the full new file content).
-5. Safety checks before anything is written: paths must stay inside the workspace, `.git` is blocked, secret `.env*` files cannot be read, and an existing file can only be overwritten if the model read all of it in this request.
+3. The model gets the earlier messages, a file list, and three tools: `list_files`, `search_file` and `read_file`. Large files are read in line ranges (about 30,000 characters per call), so file size is not a limit. The model reads what it needs itself and should never ask the developer to paste files.
+4. The model replies with JSON: `status`, `reply`, `details`, `summary`, `edits`. An edit is normally `{path, find, replace}`, a small exact-text change where `find` must appear exactly once in the file. A whole-file `{path, content}` edit is only for new files or small files the model read completely.
+5. Safety checks before anything is written (`resolve_edits`): paths must stay inside the workspace, `.git` is blocked, secret `.env*` files cannot be read or changed, a `find` that matches zero or several times fails the whole request with nothing written, and an existing file can only be fully rewritten if the model read all of it in this request.
 6. Edits are committed to the preview branch. Deploy (`/deploy`, `/github/save`) is a separate step the user triggers.
 
 Gemini cannot use JSON mode and tools together, so the reply is parsed from text. Keep it that way unless the SDK changes.
