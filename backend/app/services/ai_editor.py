@@ -12,9 +12,9 @@ from app.services.git_workspace import IGNORED_FILES, inspect_workspace_files, r
 # How many earlier chat messages are sent to the model with each new instruction.
 MAX_HISTORY_MESSAGES = 12
 # How many times the model may call list_files / read_file for one instruction.
-MAX_TOOL_CALLS = 14
+MAX_TOOL_CALLS = 8
 # Most text one read_file call returns. Larger files are read in line ranges.
-READ_CHUNK_CHARS = 30_000
+READ_CHUNK_CHARS = 20_000
 # Files bigger than this are not opened at all.
 MAX_FILE_CHARS = 3_000_000
 MAX_SEARCH_MATCHES = 30
@@ -75,7 +75,7 @@ def build_workspace_tools(ws_dir: Path, fully_read: set[str]) -> list:
         return rel, text
 
     def read_file(path: str, start_line: int = 1, end_line: int = 0) -> str:
-        """Read text from one project file by its relative path, for example 'src/App.tsx'. Small files come back whole. For a large file, pass start_line and end_line (1-based, end_line 0 means to the end) to read one part; at most about 30000 characters come back per call, and the reply says where to continue."""
+        """Read text from one project file by its relative path, for example 'src/App.tsx'. Small files come back whole. For a large file, pass start_line and end_line (1-based, end_line 0 means to the end) to read one part; at most about 20000 characters come back per call, and the reply says where to continue."""
         loaded = _load(path)
         if isinstance(loaded, str):
             return loaded
@@ -242,6 +242,25 @@ def resolve_edits(ws_dir: Path, edits: object, fully_read: set[str]) -> list[dic
     return [{'path': rel, 'content': patched[rel] if rel in patched else whole[rel]} for rel in order]
 
 
+def model_candidates() -> list[str]:
+    """The main model first, then any fallbacks, without repeats."""
+    names = [settings.GEMINI_MODEL] + [m.strip() for m in (settings.GEMINI_FALLBACK_MODELS or '').split(',')]
+    unique: list[str] = []
+    for name in names:
+        if name and name not in unique:
+            unique.append(name)
+    return unique
+
+
+def is_retryable_model_error(exc: Exception) -> bool:
+    """Quota used up (429), model not found for this key (404) or overloaded (503)."""
+    code = getattr(exc, 'code', None)
+    if code in (429, 404, 503):
+        return True
+    text = str(exc)
+    return any(marker in text for marker in ('RESOURCE_EXHAUSTED', 'NOT_FOUND', 'UNAVAILABLE'))
+
+
 def run_gemini_edit(
     instruction: str,
     website_name: str,
@@ -296,18 +315,39 @@ def run_gemini_edit(
         f'Instruction: {instruction}'
     )
 
-    response = client.models.generate_content(
-        model=settings.GEMINI_MODEL,
-        contents=build_contents(history, user_prompt),
-        config=types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            tools=tools,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(
-                maximum_remote_calls=MAX_TOOL_CALLS,
-            ),
-            temperature=0.2,
+    contents = build_contents(history, user_prompt)
+    config = types.GenerateContentConfig(
+        system_instruction=system_prompt,
+        tools=tools,
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(
+            maximum_remote_calls=MAX_TOOL_CALLS,
         ),
+        temperature=0.2,
     )
+
+    # Every model has its own free quota. If one is used up, unavailable or overloaded,
+    # try the next model in GEMINI_FALLBACK_MODELS before giving up.
+    models = model_candidates()
+    response = None
+    last_error: Exception | None = None
+    for index, model_name in enumerate(models):
+        fully_read.clear()
+        try:
+            response = client.models.generate_content(model=model_name, contents=contents, config=config)
+            break
+        except Exception as exc:
+            if not is_retryable_model_error(exc):
+                raise
+            last_error = exc
+            if index == len(models) - 1:
+                break
+    if response is None:
+        raise RuntimeError(
+            'Gemini is out of quota or unavailable for every model you set ('
+            + ', '.join(models)
+            + '). Wait a minute and try again, or add more models to GEMINI_FALLBACK_MODELS in backend/.env. '
+            + f'Google said: {str(last_error)[:240]}'
+        )
 
     result = parse_ai_json(response.text)
     result['edits'] = resolve_edits(ws_dir, result.get('edits'), fully_read)
