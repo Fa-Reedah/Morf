@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FolderGit2,
@@ -200,6 +202,8 @@ export function AIWorkspace({
   const [githubPrivate, setGithubPrivate] = useState(true)
   const [savedRepositoryUrl, setSavedRepositoryUrl] = useState('')
   const msgCounter = useRef(0)
+  const [copiedMessageId, setCopiedMessageId] = useState('')
+  const copyResetTimer = useRef<number | null>(null)
   const headerHideTimer = useRef<number | null>(null)
 
   useEffect(() => () => {
@@ -310,6 +314,37 @@ export function AIWorkspace({
       timestamp: 'Session ready',
     },
   ]
+
+  const copyMessage = async (id: string, text: string) => {
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(text)
+      copied = true
+    } catch {
+      // Older browsers and non-secure pages: fall back to a hidden text box.
+      const box = document.createElement('textarea')
+      box.value = text
+      box.setAttribute('readonly', '')
+      box.style.position = 'fixed'
+      box.style.opacity = '0'
+      document.body.appendChild(box)
+      box.select()
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      }
+      document.body.removeChild(box)
+    }
+    if (!copied) return
+    setCopiedMessageId(id)
+    if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current)
+    copyResetTimer.current = window.setTimeout(() => setCopiedMessageId(''), 1600)
+  }
+
+  useEffect(() => () => {
+    if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current)
+  }, [])
 
   const submitPrompt = async (text: string) => {
     const trimmed = text.trim()
@@ -685,6 +720,16 @@ export function AIWorkspace({
                     <span>File updated</span>
                   </div>
                 )}
+                <button
+                  type="button"
+                  className="morf-copy-message"
+                  onClick={() => copyMessage(msg.id, msg.content)}
+                  aria-label={msg.role === 'user' ? 'Copy your prompt' : 'Copy this response'}
+                  title="Copy"
+                >
+                  {copiedMessageId === msg.id ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedMessageId === msg.id ? 'Copied' : 'Copy'}</span>
+                </button>
                 </div>
               </div>
             ))}
