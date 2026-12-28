@@ -19,6 +19,7 @@ import {
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
 import { DEFAULT_OVERRIDES } from '../data/morfData'
 import { aiApi, deployApi, getStoredToken, websitesApi } from '../lib/api'
+import { RepoPreview } from './RepoPreview'
 import { WebsitePrototype } from './WebsitePrototype'
 import { VerticalResizeHandle } from './VerticalResizeHandle'
 
@@ -171,6 +172,7 @@ export function AIWorkspace({
   const [chatWidthPct, setChatWidthPct] = useState(50)
   const [previewMode, setPreviewMode] = useState<'live' | 'sandbox' | 'changes'>('sandbox')
   const [iframeKey, setIframeKey] = useState(0)
+  const [previewKind, setPreviewKind] = useState('')
   const [input, setInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -346,7 +348,8 @@ export function AIWorkspace({
           setLatestChangedFiles(res.changed_files)
           setChangeExplanation(getPlainChangeDetails(res.assistant_message.content))
           setSelectedDiffFile(res.changed_files[0] ?? '')
-          setPreviewMode('changes')
+          setIframeKey((k) => k + 1)
+          setPreviewMode(previewKind === 'static' || previewKind === '' ? 'sandbox' : 'changes')
           onApplyEdit(
             selectedWebsite.id,
             selectedWebsite.overrides,
@@ -437,6 +440,7 @@ export function AIWorkspace({
     setLatestChangedFiles([])
     setChangeExplanation('')
     setSelectedDiffFile('')
+    setIframeKey((k) => k + 1)
     setPreviewMode('sandbox')
   }
 
@@ -791,9 +795,9 @@ export function AIWorkspace({
                 type="button"
                 className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('sandbox')}
-                title="Open the editable design preview"
+                title={getStoredToken() ? 'See your project files as a page' : 'Open the editable design preview'}
               >
-                Prototype
+                {getStoredToken() ? 'Preview' : 'Prototype'}
               </button>
               {getStoredToken() && (
                 <button
@@ -852,7 +856,16 @@ export function AIWorkspace({
                   <p>Add a live website URL when you deploy this project. A hosted preview will appear here after its hosting service is connected.</p>
                 </div>
               ) : previewMode === 'sandbox' ? (
-                <WebsitePrototype website={selectedWebsite} viewport={viewport} />
+                getStoredToken() ? (
+                  <RepoPreview
+                    websiteId={selectedWebsite.id}
+                    websiteName={selectedWebsite.name}
+                    refreshKey={iframeKey}
+                    onKind={setPreviewKind}
+                  />
+                ) : (
+                  <WebsitePrototype website={selectedWebsite} viewport={viewport} />
+                )
               ) : (
                 <div className="morf-diff-view">
                   <div className="morf-diff-heading">
