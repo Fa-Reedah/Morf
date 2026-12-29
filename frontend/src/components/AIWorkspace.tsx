@@ -346,6 +346,19 @@ export function AIWorkspace({
     if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current)
   }, [])
 
+  const copyButton = (msg: ChatMessage) => (
+    <button
+      type="button"
+      className="morf-copy-message"
+      onClick={() => copyMessage(msg.id, msg.content)}
+      aria-label={msg.role === 'user' ? 'Copy your prompt' : 'Copy this response'}
+      title="Copy"
+    >
+      {copiedMessageId === msg.id ? <Check size={13} /> : <Copy size={13} />}
+      <span>{copiedMessageId === msg.id ? 'Copied' : 'Copy'}</span>
+    </button>
+  )
+
   const submitPrompt = async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || isProcessing) return
@@ -720,17 +733,9 @@ export function AIWorkspace({
                     <span>File updated</span>
                   </div>
                 )}
-                <button
-                  type="button"
-                  className="morf-copy-message"
-                  onClick={() => copyMessage(msg.id, msg.content)}
-                  aria-label={msg.role === 'user' ? 'Copy your prompt' : 'Copy this response'}
-                  title="Copy"
-                >
-                  {copiedMessageId === msg.id ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copiedMessageId === msg.id ? 'Copied' : 'Copy'}</span>
-                </button>
+                {msg.role === 'assistant' && copyButton(msg)}
                 </div>
+                {msg.role === 'user' && copyButton(msg)}
               </div>
             ))}
 

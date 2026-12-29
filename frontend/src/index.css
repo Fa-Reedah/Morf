@@ -982,7 +982,8 @@ a {
 .morf-copy-message:hover { color: #fff; background: #1c1c1f; border-color: #303030; }
 .morf-copy-message:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 @media (hover: none) { .morf-copy-message { opacity: 1; } }
-.morf-message.is-user .morf-copy-message { margin-top: 4px; }
+.morf-message.is-user { flex-direction: column; align-items: flex-end; gap: 2px; }
+.morf-message.is-user .morf-copy-message { margin-top: 0; }
 .morf-message-file { margin-top: 9px; padding-top: 8px; border-top: 1px solid #292929; display: flex; justify-content: space-between; gap: 10px; font-size: 11px; }
 .morf-message-file span:last-child { color: #a1a1aa; }
 .morf-thinking { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; color: #aaa; font-size: 12px; }
