@@ -200,6 +200,8 @@ export function App() {
   const [activity, setActivity] = useState<ActivityItem[]>(() =>
     getStoredToken() ? [] : INITIAL_ACTIVITY,
   )
+  // True once the account's sites and activity have been loaded, so the greeting does not flash.
+  const [accountLoaded, setAccountLoaded] = useState(() => !getStoredToken())
   const [editingSiteId, setEditingSiteId] = useState<string | null>(initialRoute.editorId)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialRoute.editorId ?? INITIAL_WEBSITES[0]?.id ?? null)
   const [projectConfigTab, setProjectConfigTab] = useState<ProjectConfigTab>('general')
@@ -272,6 +274,7 @@ export function App() {
         }),
       )
       setActivity(actRows.map(mapBackendActivity))
+      setAccountLoaded(true)
       setIsAuthenticated(true)
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -295,6 +298,7 @@ export function App() {
           }),
         )
         setActivity(actRows.map(mapBackendActivity))
+        setAccountLoaded(true)
         setIsAuthenticated(true)
       })
       .catch((err) => {
@@ -316,6 +320,7 @@ export function App() {
           setUser({ name, email, username })
           setIsAuthenticated(true)
           if (getStoredToken()) {
+            setAccountLoaded(false)
             void syncFromBackend()
           } else {
             setWebsites(INITIAL_WEBSITES)
@@ -327,6 +332,8 @@ export function App() {
   }
 
   const editingSite = websites.find((w) => w.id === editingSiteId) ?? null
+  // A brand new account has no sites and no activity yet, so it should not be told "welcome back".
+  const isFirstVisit = accountLoaded && websites.length === 0 && activity.length === 0
   const editorSidebarExpanded = editorSidebarOpen || editorSidebarPinned
   const selectedProject = websites.find((site) => site.id === selectedProjectId) ?? websites[0] ?? null
 
@@ -495,9 +502,13 @@ export function App() {
           <>
             <header className="morf-header-row">
               <div>
-                <h1 className="morf-welcome-title">Welcome back, {user.name}.</h1>
+                <h1 className="morf-welcome-title">
+                  {isFirstVisit ? `Welcome, ${user.name}.` : `Welcome back, ${user.name}.`}
+                </h1>
                 <p className="morf-welcome-subtitle">
-                  Your sites, their drafts, and the last thing you tuned up.
+                  {isFirstVisit
+                    ? 'Connect your first site and Morf will help you reshape it.'
+                    : 'Your sites, their drafts, and the last thing you tuned up.'}
                 </p>
               </div>
 
