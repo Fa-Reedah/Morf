@@ -1,13 +1,21 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     username: str = Field(min_length=3, max_length=50, pattern=r'^[A-Za-z0-9_.-]+$')
     email: EmailStr
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator('password')
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        # bcrypt only uses the first 72 bytes. Refuse longer passwords instead of cutting them silently.
+        if len(value.encode('utf-8')) > 72:
+            raise ValueError('Password must be 72 bytes or fewer (about 72 characters).')
+        return value
 
 
 class LoginRequest(BaseModel):

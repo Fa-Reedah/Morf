@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import FailureThrottle
 from app.core.security import (
     create_access_token,
     get_current_user,
     hash_password,
-    verify_password,
+    verify_login_password,
 )
 from app.db.models import User
 from app.db.session import get_db
@@ -20,6 +21,10 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix='/api/auth', tags=['auth'])
+
+# 5 wrong passwords for one username from one address, or 20 from one address, in 15 minutes.
+_account_throttle = FailureThrottle(max_failures=5, window_seconds=15 * 60)
+_address_throttle = FailureThrottle(max_failures=20, window_seconds=15 * 60)
 
 
 @router.post('/register', response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
@@ -49,16 +54,30 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post('/login', response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
     login_value = payload.username.strip().lower()
+    address = request.client.host if request.client else 'unknown'
+    account_key = f'{login_value}|{address}'
+
+    wait = max(_account_throttle.retry_after(account_key), _address_throttle.retry_after(address))
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f'Too many failed attempts. Try again in {max(1, round(wait / 60))} minute(s).',
+            headers={'Retry-After': str(wait)},
+        )
+
     # Accounts created before usernames existed can still log in with their email.
     user = db.scalar(select(User).where(or_(User.username == login_value, User.email == login_value)))
-    if not user or not verify_password(payload.password, user.hashed_password):
+    if not verify_login_password(payload.password, user.hashed_password if user else None):
+        _account_throttle.record_failure(account_key)
+        _address_throttle.record_failure(address)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail='Incorrect username or password.',
         )
 
+    _account_throttle.clear(account_key)
     token = create_access_token(user.id)
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
 

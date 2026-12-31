@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
-from app.core.config import settings
+from app.core.config import settings, validate_production_settings
 from app.db.session import Base, engine
 from app.routers import activity, ai, auth, deploy, preview, themes, websites
 
@@ -55,6 +55,7 @@ def _ensure_usernames() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    validate_production_settings()
     Path(settings.WORKSPACES_DIR).mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
     _ensure_website_source_columns()

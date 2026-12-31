@@ -61,7 +61,7 @@ npm run dev
 
 Frontend runs at http://localhost:5173 and expects the backend at the URL set in `lib/api.ts`. The origin must be listed in `CORS_ORIGINS`.
 
-Configuration lives in `backend/.env` (never committed). `backend/.env.example` lists every key with placeholder values only: `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `WORKSPACES_DIR`, `CORS_ORIGINS`.
+Configuration lives in `backend/.env` (never committed). `backend/.env.example` lists every key with placeholder values only: `APP_ENV`, `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `WORKSPACES_DIR`, `CORS_ORIGINS`.
 
 There is no test suite yet. After a change, start the backend, exercise the affected endpoints, run `npm run build` and `npm run lint` in `frontend/`, and load the page in a browser.
 
@@ -75,6 +75,15 @@ There is no test suite yet. After a change, start the backend, exercise the affe
 6. Edits are committed to the preview branch. Deploy (`/deploy`, `/github/save`) is a separate step the user triggers.
 
 Gemini cannot use JSON mode and tools together, so the reply is parsed from text. Keep it that way unless the SDK changes.
+
+## Authentication
+
+- Passwords are hashed with bcrypt (passlib). `bcrypt` is pinned below 4.3 because newer versions break passlib. bcrypt reads only 72 bytes, so signup rejects longer passwords and requires at least 8 characters. Login accepts any length so older accounts still work.
+- Login is throttled in memory: 5 failures per username and address, or 20 per address, in 15 minutes returns 429. This resets on restart and is per server process.
+- A wrong username is checked against a dummy hash so it takes as long as a wrong password.
+- Sessions are JWTs (HS256, 24 hours) sent as `Authorization: Bearer`. The frontend keeps the token in `localStorage`. There is no refresh and no server-side logout, so a stolen token works until it expires.
+- With `APP_ENV=production` the server refuses to start unless `JWT_SECRET` is at least 32 random characters and `ENCRYPTION_KEY` is set.
+- Not built yet: password change, working "Forgot password" (needs email delivery), email verification, httpOnly cookie sessions.
 
 ## Preset themes
 

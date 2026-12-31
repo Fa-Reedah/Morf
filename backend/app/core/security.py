@@ -25,6 +25,19 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
+# A real hash that matches no real password. Checking against it when the account does not
+# exist makes a wrong username take about as long as a wrong password, so response time
+# does not reveal which usernames exist.
+_DUMMY_HASH = pwd_context.hash('morf-not-a-real-password')
+
+
+def verify_login_password(plain_password: str, hashed_password: str | None) -> bool:
+    if hashed_password is None:
+        pwd_context.verify(plain_password, _DUMMY_HASH)
+        return False
+    return verify_password(plain_password, hashed_password)
+
+
 def create_access_token(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.JWT_EXPIRE_MINUTES)
     payload = {'sub': user_id, 'exp': expire}
