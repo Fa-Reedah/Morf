@@ -8,7 +8,7 @@ from sqlalchemy import inspect, text
 
 from app.core.config import settings
 from app.db.session import Base, engine
-from app.routers import activity, ai, auth, deploy, websites
+from app.routers import activity, ai, auth, deploy, preview, websites
 
 
 def _ensure_website_source_columns() -> None:
@@ -77,6 +77,8 @@ app.include_router(auth.router)
 app.include_router(websites.router)
 app.include_router(ai.router)
 app.include_router(deploy.router)
+app.include_router(preview.owned_router)
+app.include_router(preview.serve_router)
 app.include_router(activity.router)
 
 

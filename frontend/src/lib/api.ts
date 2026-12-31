@@ -249,6 +249,18 @@ export const aiApi = {
     ),
 }
 
+export type PreviewSession = {
+  kind: 'static' | 'framework' | 'empty' | 'missing'
+  url: string | null
+  message: string
+}
+
+export const previewApi = {
+  session: (websiteId: string) =>
+    request<PreviewSession>(`/api/websites/${websiteId}/preview/session`, { method: 'POST' }),
+  absoluteUrl: (path: string) => `${API_BASE}${path}`,
+}
+
 export const deployApi = {
   deploy: (websiteId: string, confirmReviewed: boolean, commitMessage?: string) =>
     request<{

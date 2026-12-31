@@ -977,6 +977,13 @@ a {
 .morf-chat-title { display: flex; flex-direction: column; gap: 1px; }
 .morf-chat-title strong { font-size: 13px; line-height: 1.2; }
 .morf-chat-title span { font-size: 11px; color: var(--text-muted); }
+.morf-copy-message { margin-top: 6px; padding: 2px 8px 2px 6px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #8b8b92; font: inherit; font-size: 11px; line-height: 1.6; cursor: pointer; opacity: 0; transition: opacity .12s ease, color .12s ease, background .12s ease; }
+.morf-message:hover .morf-copy-message, .morf-copy-message:focus-visible { opacity: 1; }
+.morf-copy-message:hover { color: #fff; background: #1c1c1f; border-color: #303030; }
+.morf-copy-message:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+@media (hover: none) { .morf-copy-message { opacity: 1; } }
+.morf-message.is-user { flex-direction: column; align-items: flex-end; gap: 2px; }
+.morf-message.is-user .morf-copy-message { margin-top: 0; }
 .morf-message-file { margin-top: 9px; padding-top: 8px; border-top: 1px solid #292929; display: flex; justify-content: space-between; gap: 10px; font-size: 11px; }
 .morf-message-file span:last-child { color: #a1a1aa; }
 .morf-thinking { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; color: #aaa; font-size: 12px; }

@@ -4,6 +4,8 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FolderGit2,
@@ -19,6 +21,7 @@ import {
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
 import { DEFAULT_OVERRIDES } from '../data/morfData'
 import { aiApi, deployApi, getStoredToken, websitesApi } from '../lib/api'
+import { RepoPreview } from './RepoPreview'
 import { WebsitePrototype } from './WebsitePrototype'
 import { VerticalResizeHandle } from './VerticalResizeHandle'
 
@@ -171,6 +174,7 @@ export function AIWorkspace({
   const [chatWidthPct, setChatWidthPct] = useState(50)
   const [previewMode, setPreviewMode] = useState<'live' | 'sandbox' | 'changes'>('sandbox')
   const [iframeKey, setIframeKey] = useState(0)
+  const [previewKind, setPreviewKind] = useState('')
   const [input, setInput] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -198,6 +202,8 @@ export function AIWorkspace({
   const [githubPrivate, setGithubPrivate] = useState(true)
   const [savedRepositoryUrl, setSavedRepositoryUrl] = useState('')
   const msgCounter = useRef(0)
+  const [copiedMessageId, setCopiedMessageId] = useState('')
+  const copyResetTimer = useRef<number | null>(null)
   const headerHideTimer = useRef<number | null>(null)
 
   useEffect(() => () => {
@@ -309,6 +315,50 @@ export function AIWorkspace({
     },
   ]
 
+  const copyMessage = async (id: string, text: string) => {
+    let copied = false
+    try {
+      await navigator.clipboard.writeText(text)
+      copied = true
+    } catch {
+      // Older browsers and non-secure pages: fall back to a hidden text box.
+      const box = document.createElement('textarea')
+      box.value = text
+      box.setAttribute('readonly', '')
+      box.style.position = 'fixed'
+      box.style.opacity = '0'
+      document.body.appendChild(box)
+      box.select()
+      try {
+        copied = document.execCommand('copy')
+      } catch {
+        copied = false
+      }
+      document.body.removeChild(box)
+    }
+    if (!copied) return
+    setCopiedMessageId(id)
+    if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current)
+    copyResetTimer.current = window.setTimeout(() => setCopiedMessageId(''), 1600)
+  }
+
+  useEffect(() => () => {
+    if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current)
+  }, [])
+
+  const copyButton = (msg: ChatMessage) => (
+    <button
+      type="button"
+      className="morf-copy-message"
+      onClick={() => copyMessage(msg.id, msg.content)}
+      aria-label={msg.role === 'user' ? 'Copy your prompt' : 'Copy this response'}
+      title="Copy"
+    >
+      {copiedMessageId === msg.id ? <Check size={13} /> : <Copy size={13} />}
+      <span>{copiedMessageId === msg.id ? 'Copied' : 'Copy'}</span>
+    </button>
+  )
+
   const submitPrompt = async (text: string) => {
     const trimmed = text.trim()
     if (!trimmed || isProcessing) return
@@ -346,7 +396,8 @@ export function AIWorkspace({
           setLatestChangedFiles(res.changed_files)
           setChangeExplanation(getPlainChangeDetails(res.assistant_message.content))
           setSelectedDiffFile(res.changed_files[0] ?? '')
-          setPreviewMode('changes')
+          setIframeKey((k) => k + 1)
+          setPreviewMode(previewKind === 'static' || previewKind === '' ? 'sandbox' : 'changes')
           onApplyEdit(
             selectedWebsite.id,
             selectedWebsite.overrides,
@@ -437,6 +488,7 @@ export function AIWorkspace({
     setLatestChangedFiles([])
     setChangeExplanation('')
     setSelectedDiffFile('')
+    setIframeKey((k) => k + 1)
     setPreviewMode('sandbox')
   }
 
@@ -681,7 +733,9 @@ export function AIWorkspace({
                     <span>File updated</span>
                   </div>
                 )}
+                {msg.role === 'assistant' && copyButton(msg)}
                 </div>
+                {msg.role === 'user' && copyButton(msg)}
               </div>
             ))}
 
@@ -791,9 +845,9 @@ export function AIWorkspace({
                 type="button"
                 className={`btn btn-sm ${previewMode === 'sandbox' ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPreviewMode('sandbox')}
-                title="Open the editable design preview"
+                title={getStoredToken() ? 'See your project files as a page' : 'Open the editable design preview'}
               >
-                Prototype
+                {getStoredToken() ? 'Preview' : 'Prototype'}
               </button>
               {getStoredToken() && (
                 <button
@@ -852,7 +906,16 @@ export function AIWorkspace({
                   <p>Add a live website URL when you deploy this project. A hosted preview will appear here after its hosting service is connected.</p>
                 </div>
               ) : previewMode === 'sandbox' ? (
-                <WebsitePrototype website={selectedWebsite} viewport={viewport} />
+                getStoredToken() ? (
+                  <RepoPreview
+                    websiteId={selectedWebsite.id}
+                    websiteName={selectedWebsite.name}
+                    refreshKey={iframeKey}
+                    onKind={setPreviewKind}
+                  />
+                ) : (
+                  <WebsitePrototype website={selectedWebsite} viewport={viewport} />
+                )
               ) : (
                 <div className="morf-diff-view">
                   <div className="morf-diff-heading">

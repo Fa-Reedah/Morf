@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     ENCRYPTION_KEY: str = ''
     GEMINI_API_KEY: str = ''
     GEMINI_MODEL: str = 'gemini-3.5-flash-lite'
+    GEMINI_FALLBACK_MODELS: str = ''
     WORKSPACES_DIR: str = './workspaces'
     CORS_ORIGINS: str = 'http://localhost:5173,http://127.0.0.1:5173'
 
