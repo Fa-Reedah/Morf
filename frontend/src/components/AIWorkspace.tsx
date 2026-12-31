@@ -204,6 +204,8 @@ export function AIWorkspace({
   const msgCounter = useRef(0)
   const [copiedMessageId, setCopiedMessageId] = useState('')
   const copyResetTimer = useRef<number | null>(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
+  const [showScrollLatest, setShowScrollLatest] = useState(false)
   const headerHideTimer = useRef<number | null>(null)
 
   useEffect(() => () => {
@@ -358,6 +360,25 @@ export function AIWorkspace({
       <span>{copiedMessageId === msg.id ? 'Copied' : 'Copy'}</span>
     </button>
   )
+
+  // Show the arrow when the chat is scrolled up away from the newest message.
+  const updateScrollLatest = () => {
+    const el = conversationRef.current
+    if (!el) return
+    setShowScrollLatest(el.scrollHeight - el.scrollTop - el.clientHeight > 80)
+  }
+
+  const scrollToLatest = () => {
+    const el = conversationRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }
+
+  // New messages or the "looking through the files" line make the chat taller without a scroll event.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(updateScrollLatest)
+    return () => window.cancelAnimationFrame(frame)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, isProcessing])
 
   const submitPrompt = async (text: string) => {
     const trimmed = text.trim()
@@ -717,7 +738,12 @@ export function AIWorkspace({
           </div>
 
           {/* Conversation History */}
-          <div className="morf-conversation" aria-live="polite">
+          <div
+            className="morf-conversation"
+            aria-live="polite"
+            ref={conversationRef}
+            onScroll={updateScrollLatest}
+          >
             {messages.map((msg) => (
               <div
                 key={msg.id}
@@ -744,6 +770,20 @@ export function AIWorkspace({
                 <span className="morf-thinking-dot" /> Looking through the files…
               </div>
             )}
+
+            <div className="morf-scroll-latest-anchor">
+              {showScrollLatest && (
+                <button
+                  type="button"
+                  className="morf-scroll-latest"
+                  onClick={scrollToLatest}
+                  aria-label="Scroll to the latest message"
+                  title="Scroll to the latest message"
+                >
+                  <ChevronDown size={16} />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Suggested Prompts */}
