@@ -17,6 +17,8 @@ class ChatMessageResponse(BaseModel):
 
 class AIEditRequest(BaseModel):
     instruction: str = Field(min_length=1, max_length=2000)
+    # Optional preset theme. The chat shows `instruction`; the model also receives the theme's full brief.
+    theme_id: str | None = Field(default=None, max_length=40)
 
 
 class AIEditResponse(BaseModel):

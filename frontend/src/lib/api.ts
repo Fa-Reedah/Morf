@@ -227,7 +227,7 @@ export const websitesApi = {
 export const aiApi = {
   chatHistory: (websiteId: string) =>
     request<BackendChatMessage[]>(`/api/websites/${websiteId}/chat`),
-  submitEdit: (websiteId: string, instruction: string) =>
+  submitEdit: (websiteId: string, instruction: string, themeId?: string) =>
     request<{
       user_message: BackendChatMessage
       assistant_message: BackendChatMessage
@@ -236,7 +236,7 @@ export const aiApi = {
       version_ref: string
     }>(`/api/websites/${websiteId}/ai/edit`, {
       method: 'POST',
-      body: JSON.stringify({ instruction }),
+      body: JSON.stringify(themeId ? { instruction, theme_id: themeId } : { instruction }),
     }),
   resetPreview: (websiteId: string) =>
     request<{ website_id: string; unpublished_changes: number; status: string }>(
@@ -253,6 +253,26 @@ export type PreviewSession = {
   kind: 'static' | 'framework' | 'empty' | 'missing'
   url: string | null
   message: string
+}
+
+export type PresetTheme = {
+  id: string
+  name: string
+  tagline: string
+  palette: {
+    background: string
+    surface: string
+    text: string
+    muted_text: string
+    accent: string
+    accent_text: string
+    accent_alt: string
+  }
+  fonts: { heading: string; body: string }
+}
+
+export const themesApi = {
+  list: () => request<PresetTheme[]>('/api/themes'),
 }
 
 export const previewApi = {

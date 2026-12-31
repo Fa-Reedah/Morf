@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import type { ChatMessage, ConnectedWebsite, WebsitePreviewOverrides } from '../data/morfData'
 import { DEFAULT_OVERRIDES } from '../data/morfData'
-import { aiApi, deployApi, getStoredToken, websitesApi } from '../lib/api'
+import { aiApi, deployApi, getStoredToken, themesApi, websitesApi, type PresetTheme } from '../lib/api'
 import { RepoPreview } from './RepoPreview'
 import { WebsitePrototype } from './WebsitePrototype'
 import { VerticalResizeHandle } from './VerticalResizeHandle'
@@ -203,6 +203,7 @@ export function AIWorkspace({
   const [savedRepositoryUrl, setSavedRepositoryUrl] = useState('')
   const msgCounter = useRef(0)
   const [copiedMessageId, setCopiedMessageId] = useState('')
+  const [presetThemes, setPresetThemes] = useState<PresetTheme[]>([])
   const copyResetTimer = useRef<number | null>(null)
   const conversationRef = useRef<HTMLDivElement>(null)
   const [showScrollLatest, setShowScrollLatest] = useState(false)
@@ -317,6 +318,23 @@ export function AIWorkspace({
     },
   ]
 
+  // Preset themes come from the backend so there is one list for the app and the AI.
+  useEffect(() => {
+    if (!getStoredToken()) return
+    let cancelled = false
+    themesApi
+      .list()
+      .then((themes) => {
+        if (!cancelled) setPresetThemes(themes)
+      })
+      .catch(() => {
+        if (!cancelled) setPresetThemes([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const copyMessage = async (id: string, text: string) => {
     let copied = false
     try {
@@ -380,7 +398,7 @@ export function AIWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, isProcessing])
 
-  const submitPrompt = async (text: string) => {
+  const submitPrompt = async (text: string, themeId?: string) => {
     const trimmed = text.trim()
     if (!trimmed || isProcessing) return
 
@@ -403,7 +421,7 @@ export function AIWorkspace({
 
     if (hasBackend) {
       try {
-        const res = await aiApi.submitEdit(selectedWebsite.id, trimmed)
+        const res = await aiApi.submitEdit(selectedWebsite.id, trimmed, themeId)
         const aiMsg: ChatMessage = {
           id: res.assistant_message.id,
           role: 'assistant',
@@ -785,6 +803,30 @@ export function AIWorkspace({
               )}
             </div>
           </div>
+
+          {/* Preset themes */}
+          {presetThemes.length > 0 && (
+            <div className="morf-themes" role="group" aria-label="Apply a preset theme">
+              <span className="morf-themes-label">Themes</span>
+              {presetThemes.map((theme) => (
+                <button
+                  key={theme.id}
+                  type="button"
+                  className="morf-theme-chip"
+                  onClick={() => submitPrompt(`Apply the ${theme.name} theme`, theme.id)}
+                  disabled={isProcessing}
+                  title={theme.tagline}
+                >
+                  <span className="morf-theme-swatch" aria-hidden="true">
+                    <span style={{ background: theme.palette.background }} />
+                    <span style={{ background: theme.palette.accent }} />
+                    <span style={{ background: theme.palette.accent_alt }} />
+                  </span>
+                  {theme.name}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Suggested Prompts */}
           <div className="morf-suggestions" aria-label="Try a suggestion">

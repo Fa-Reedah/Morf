@@ -19,7 +19,8 @@ The product was first called ThemeShift. Old code, comments or notes may still s
 - A preset must carry concrete values (colors, fonts, decorations) so results are consistent across sites. "Make it Halloween" with no values gives different results on every site.
 - Morf is for teams as well as single developers. Team features (shared sites, roles) are planned, not built. Do not add them until asked.
 - `Morf_PRD_v1.0.pdf` in the repo root is the original PRD. Where it disagrees with this file or with the owner's current instructions, the owner's instructions win. Known differences: the PRD defers team features and automated seasonal campaigns; the owner now treats themes and teams as core.
-- Not built yet: preset theme library, voice notes, teams.
+- Preset themes are built: 8 presets in `backend/app/services/themes.py` (Halloween, Christmas, Easter, Valentine's Day, New Year, Eid, Black Friday, Summer Sale). Add a theme by adding one entry there; the picker and the AI brief update automatically.
+- Not built yet: custom themes saved per team, voice notes, teams.
 
 ## Stack and layout
 
@@ -33,8 +34,9 @@ backend/
   app/core/config.py        settings read from backend/.env
   app/core/security.py      password hashing, JWT, current user
   app/db/models.py          User, ConnectedWebsite, ChatMessage, ActivityLog
-  app/routers/              auth, websites, ai, deploy, activity
+  app/routers/              auth, websites, ai, deploy, activity, preview, themes
   app/services/ai_editor.py Gemini call, file tools, applying edits
+  app/services/themes.py    preset themes (data) and the brief sent to the AI
   app/services/git_workspace.py  per-site git workspace helpers
 frontend/src/
   App.tsx, components/      AIWorkspace, AuthView, ConnectWebsiteModal, WebsitePrototype
@@ -59,7 +61,7 @@ npm run dev
 
 Frontend runs at http://localhost:5173 and expects the backend at the URL set in `lib/api.ts`. The origin must be listed in `CORS_ORIGINS`.
 
-Configuration lives in `backend/.env` (never committed). `backend/.env.example` lists every key with placeholder values only: `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `WORKSPACES_DIR`, `CORS_ORIGINS`.
+Configuration lives in `backend/.env` (never committed). `backend/.env.example` lists every key with placeholder values only: `DATABASE_URL`, `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_MINUTES`, `ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `WORKSPACES_DIR`, `CORS_ORIGINS`.
 
 There is no test suite yet. After a change, start the backend, exercise the affected endpoints, run `npm run build` and `npm run lint` in `frontend/`, and load the page in a browser.
 
@@ -67,18 +69,26 @@ There is no test suite yet. After a change, start the backend, exercise the affe
 
 1. Each connected site has an isolated git clone under `WORKSPACES_DIR`. Edits are committed to the branch `morf/preview`. `morf/base` is the baseline used for diffs.
 2. `POST /api/websites/{id}/ai/edit` saves the user message, loads the last 12 chat messages, and calls `run_gemini_edit`.
-3. The model gets the earlier messages, a file list, and three tools: `list_files`, `search_file` and `read_file`. Large files are read in line ranges (about 30,000 characters per call), so file size is not a limit. The model reads what it needs itself and should never ask the developer to paste files.
+3. The model gets the earlier messages, a file list, and three tools: `list_files`, `search_file` and `read_file`. Large files are read in line ranges (about 20,000 characters per call), so file size is not a limit. The model reads what it needs itself and should never ask the developer to paste files.
 4. The model replies with JSON: `status`, `reply`, `details`, `summary`, `edits`. An edit is normally `{path, find, replace}`, a small exact-text change where `find` must appear exactly once in the file. A whole-file `{path, content}` edit is only for new files or small files the model read completely.
 5. Safety checks before anything is written (`resolve_edits`): paths must stay inside the workspace, `.git` is blocked, secret `.env*` files cannot be read or changed, a `find` that matches zero or several times fails the whole request with nothing written, and an existing file can only be fully rewritten if the model read all of it in this request.
 6. Edits are committed to the preview branch. Deploy (`/deploy`, `/github/save`) is a separate step the user triggers.
 
 Gemini cannot use JSON mode and tools together, so the reply is parsed from text. Keep it that way unless the SDK changes.
 
+## Preset themes
+
+A preset is data: palette (hex values), two Google Fonts, and 3 to 5 decoration rules written without emoji. `build_theme_instruction` turns it into a written brief. The brief tells the model to put all theme CSS in one block marked `/* morf-theme:start */` and `/* morf-theme:end */`, so applying a second theme replaces the first. Keep every text and background pair at 4.5 to 1 contrast or better.
+
+When `POST /ai/edit` receives `theme_id`, the chat and activity log keep the short `instruction` ("Apply the Christmas theme") and the model receives the full brief.
+
 ## API (current)
 
 - Auth: `POST /api/auth/register`, `/login`, `/recover`; `GET`, `PATCH /api/auth/me`
 - Websites: `GET`, `POST /api/websites`; `POST /upload`, `/paste`; `GET`, `PATCH`, `DELETE /api/websites/{id}`; files list, read and write; `GET /source.zip`
-- AI: `GET /api/websites/{id}/chat`; `POST /ai/edit`; `GET /preview/diff`; `POST /preview/reset`
+- AI: `GET /api/websites/{id}/chat`; `POST /ai/edit` (body `instruction`, optional `theme_id`); `GET /preview/diff`; `POST /preview/reset`
+- Preview: `POST /api/websites/{id}/preview/session`; `GET /preview-site/{token}/{path}` (signed, short-lived link)
+- Themes: `GET /api/themes`
 - Deploy: `POST /api/websites/{id}/deploy`, `/github/save`
 - Activity: `GET /api/activity`
 

@@ -993,6 +993,15 @@ a {
 .morf-thinking { align-self: flex-start; display: inline-flex; align-items: center; gap: 9px; color: #aaa; font-size: 12px; }
 .morf-thinking-dot { width: 7px; height: 7px; border-radius: 99px; background: #dedede; animation: morf-pulse 1s ease-in-out infinite alternate; }
 @keyframes morf-pulse { to { opacity: .24; transform: scale(.75); } }
+.morf-themes { flex-shrink: 0; padding: 8px 16px 0; display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: none; }
+.morf-themes::-webkit-scrollbar { display: none; }
+.morf-themes-label { flex-shrink: 0; font-size: 11px; color: #8b8b92; letter-spacing: .04em; text-transform: uppercase; padding-right: 2px; }
+.morf-theme-chip { flex-shrink: 0; display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px 5px 6px; border-radius: 999px; border: 1px solid #303030; background: #121212; color: #d6d6d6; font: inherit; font-size: 11px; cursor: pointer; }
+.morf-theme-chip:hover:not(:disabled) { background: #202020; border-color: #4a4a4a; color: #fff; }
+.morf-theme-chip:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.morf-theme-chip:disabled { opacity: .5; cursor: not-allowed; }
+.morf-theme-swatch { display: inline-flex; width: 26px; height: 16px; border-radius: 999px; overflow: hidden; border: 1px solid rgba(255,255,255,.2); }
+.morf-theme-swatch span { flex: 1; }
 .morf-suggestions { flex-shrink: 0; padding: 8px 16px 10px; display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
 .morf-suggestions::-webkit-scrollbar { display: none; }
 .morf-suggestion-chip { flex-shrink: 0; border-radius: 999px; padding: 6px 10px; font-size: 11px; color: #c8c8c8; background: #121212; border-color: #303030; }

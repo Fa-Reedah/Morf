@@ -21,6 +21,7 @@ from app.services.ai_editor import (
     get_workspace_diff,
     run_gemini_edit,
 )
+from app.services.themes import build_theme_instruction, get_theme
 
 router = APIRouter(prefix='/api/websites/{website_id}', tags=['ai-workspace'])
 
@@ -65,6 +66,14 @@ def submit_ai_edit(
 
     ws_dir = Path(site.workspace_path)
 
+    # A preset theme adds a detailed brief for the model. The chat and activity log keep the short text.
+    model_instruction = payload.instruction.strip()
+    if payload.theme_id:
+        theme = get_theme(payload.theme_id)
+        if not theme:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Unknown theme.')
+        model_instruction = build_theme_instruction(theme)
+
     # Earlier messages go to the model with every request, because the model
     # itself remembers nothing between calls. Read them before saving the new one.
     recent = db.scalars(
@@ -85,7 +94,7 @@ def submit_ai_edit(
 
     try:
         result = run_gemini_edit(
-            instruction=payload.instruction.strip(),
+            instruction=model_instruction,
             website_name=site.name,
             framework=site.framework,
             ws_dir=ws_dir,
