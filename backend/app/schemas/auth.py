@@ -23,6 +23,18 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator('new_password')
+    @classmethod
+    def new_password_fits_bcrypt(cls, value: str) -> str:
+        if len(value.encode('utf-8')) > 72:
+            raise ValueError('Password must be 72 bytes or fewer (about 72 characters).')
+        return value
+
+
 class RecoverRequest(BaseModel):
     email: EmailStr
 

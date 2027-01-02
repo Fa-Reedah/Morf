@@ -128,6 +128,11 @@ export const authApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  changePassword: (payload: { current_password: string; new_password: string }) =>
+    request<{ message: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   logout: () => setStoredToken(null),
 }
 

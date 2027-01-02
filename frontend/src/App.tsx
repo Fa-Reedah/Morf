@@ -201,6 +201,10 @@ export function App() {
     getStoredToken() ? [] : INITIAL_ACTIVITY,
   )
   // True once the account's sites and activity have been loaded, so the greeting does not flash.
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordMessage, setPasswordMessage] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
+  const [passwordSaving, setPasswordSaving] = useState(false)
   const [accountLoaded, setAccountLoaded] = useState(() => !getStoredToken())
   const [editingSiteId, setEditingSiteId] = useState<string | null>(initialRoute.editorId)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialRoute.editorId ?? INITIAL_WEBSITES[0]?.id ?? null)
@@ -1008,6 +1012,81 @@ export function App() {
                   )}
                 </div>
               </section>
+
+              {getStoredToken() && (
+                <section id="morf-settings-password" className="morf-card">
+                  <h2 style={{ margin: '0 0 16px', fontSize: 16, fontWeight: 600 }}>Password</h2>
+                  <form
+                    onSubmit={async (event) => {
+                      event.preventDefault()
+                      setPasswordMessage(null)
+                      if (newPassword.length < 8) {
+                        setPasswordMessage({ kind: 'error', text: 'The new password must be at least 8 characters.' })
+                        return
+                      }
+                      setPasswordSaving(true)
+                      try {
+                        await authApi.changePassword({ current_password: currentPassword, new_password: newPassword })
+                        setCurrentPassword('')
+                        setNewPassword('')
+                        setPasswordMessage({ kind: 'success', text: 'Password updated.' })
+                      } catch (err) {
+                        setPasswordMessage({
+                          kind: 'error',
+                          text: err instanceof Error ? err.message : 'Could not update the password.',
+                        })
+                      } finally {
+                        setPasswordSaving(false)
+                      }
+                    }}
+                  >
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+                      <div className="morf-field">
+                        <label className="morf-label" htmlFor="pw-current">Current password</label>
+                        <input
+                          id="pw-current"
+                          type="password"
+                          className="morf-input"
+                          autoComplete="current-password"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                        />
+                      </div>
+                      <div className="morf-field">
+                        <label className="morf-label" htmlFor="pw-new">New password</label>
+                        <input
+                          id="pw-new"
+                          type="password"
+                          className="morf-input"
+                          autoComplete="new-password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
+                      <button
+                        type="submit"
+                        className="btn btn-primary btn-sm"
+                        disabled={passwordSaving || !currentPassword || !newPassword}
+                      >
+                        {passwordSaving ? 'Updating...' : 'Change password'}
+                      </button>
+                      {passwordMessage && (
+                        <span
+                          role={passwordMessage.kind === 'error' ? 'alert' : 'status'}
+                          style={{
+                            fontSize: 12,
+                            color: passwordMessage.kind === 'error' ? 'var(--danger, #ffb4ad)' : 'var(--success)',
+                          }}
+                        >
+                          {passwordMessage.text}
+                        </span>
+                      )}
+                    </div>
+                  </form>
+                </section>
+              )}
 
               <section id="morf-settings-projects" className="morf-card">
                 <h2 style={{ margin: '0 0 12px', fontSize: 16, fontWeight: 600 }}>

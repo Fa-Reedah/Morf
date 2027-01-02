@@ -8,10 +8,12 @@ from app.core.security import (
     get_current_user,
     hash_password,
     verify_login_password,
+    verify_password,
 )
 from app.db.models import User
 from app.db.session import get_db
 from app.schemas.auth import (
+    ChangePasswordRequest,
     LoginRequest,
     RecoverRequest,
     RegisterRequest,
@@ -80,6 +82,34 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     _account_throttle.clear(account_key)
     token = create_access_token(user.id)
     return TokenResponse(access_token=token, user=UserResponse.model_validate(user))
+
+
+@router.post('/change-password')
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Same limit as login, so a stolen session cannot be used to guess the current password.
+    key = f'change-password|{current_user.id}'
+    wait = _account_throttle.retry_after(key)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f'Too many failed attempts. Try again in {max(1, round(wait / 60))} minute(s).',
+            headers={'Retry-After': str(wait)},
+        )
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        _account_throttle.record_failure(key)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Your current password is incorrect.')
+    if verify_password(payload.new_password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Choose a password different from your current one.')
+
+    current_user.hashed_password = hash_password(payload.new_password)
+    db.commit()
+    _account_throttle.clear(key)
+    return {'message': 'Password updated.'}
 
 
 @router.post('/recover')
