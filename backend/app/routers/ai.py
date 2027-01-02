@@ -22,6 +22,7 @@ from app.services.ai_editor import (
     run_gemini_edit,
 )
 from app.services.themes import build_theme_instruction, get_theme
+from app.services.workspace_recovery import ensure_site_workspace
 
 router = APIRouter(prefix='/api/websites/{website_id}', tags=['ai-workspace'])
 
@@ -61,10 +62,7 @@ def submit_ai_edit(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    if not site.workspace_path:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Workspace not initialized.')
-
-    ws_dir = Path(site.workspace_path)
+    ws_dir = ensure_site_workspace(db, site)
 
     # A preset theme adds a detailed brief for the model. The chat and activity log keep the short text.
     model_instruction = payload.instruction.strip()
@@ -207,7 +205,7 @@ def get_preview_diff(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    diff = get_workspace_diff(Path(site.workspace_path)) if site.workspace_path else ''
+    diff = get_workspace_diff(ensure_site_workspace(db, site))
     return PreviewDiffResponse(
         website_id=site.id,
         preview_branch=site.preview_branch,
@@ -223,10 +221,9 @@ def reset_preview(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    if not site.workspace_path or not Path(site.workspace_path).exists():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='Preview workspace not found.')
+    ws_dir = ensure_site_workspace(db, site)
     try:
-        repo = Repo(site.workspace_path)
+        repo = Repo(ws_dir)
         if 'morf/base' not in repo.heads:
             roots = repo.git.rev_list('--max-parents=0', '--reverse', 'HEAD').splitlines()
             if not roots:

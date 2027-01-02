@@ -16,6 +16,7 @@ from app.core.security import get_current_user
 from app.db.models import ConnectedWebsite, User
 from app.db.session import get_db
 from app.services.git_workspace import IGNORED_DIRS, IGNORED_FILES, resolve_safe_path
+from app.services.workspace_recovery import ensure_site_workspace
 
 # A preview link is short lived. An iframe cannot send an Authorization header,
 # so the link itself carries a signed token that only allows reading one site.
@@ -105,8 +106,11 @@ def create_preview_session(
     if not site:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Website not found.')
 
-    ws_dir = Path(site.workspace_path) if site.workspace_path else Path('')
-    kind = detect_preview_kind(ws_dir) if site.workspace_path else 'missing'
+    try:
+        ws_dir = ensure_site_workspace(db, site)
+    except HTTPException as exc:
+        return PreviewSessionResponse(kind='missing', message=str(exc.detail))
+    kind = detect_preview_kind(ws_dir)
 
     if kind == 'missing':
         return PreviewSessionResponse(

@@ -25,6 +25,7 @@ from app.schemas.websites import (
     UpdateWebsiteRequest,
     WebsiteResponse,
 )
+from app.services.workspace_recovery import ensure_site_workspace
 from app.services.git_workspace import (
     clone_or_init_workspace,
     create_workspace_from_pasted_html,
@@ -394,7 +395,7 @@ def list_website_files(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    ws_dir = Path(site.workspace_path) if site.workspace_path else Path()
+    ws_dir = ensure_site_workspace(db, site)
     files = inspect_workspace_files(ws_dir)
     return FileTreeResponse(website_id=site.id, framework=site.framework, files=files)
 
@@ -407,10 +408,9 @@ def get_website_file_content(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    if not site.workspace_path:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Workspace not found.')
+    ws_dir = ensure_site_workspace(db, site)
     try:
-        target = resolve_safe_path(Path(site.workspace_path), path)
+        target = resolve_safe_path(ws_dir, path)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -428,9 +428,7 @@ def save_website_file_content(
     db: Session = Depends(get_db),
 ):
     site = _get_owned_website(db, current_user.id, website_id)
-    if not site.workspace_path:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='Workspace not found.')
-    ws_dir = Path(site.workspace_path)
+    ws_dir = ensure_site_workspace(db, site)
     try:
         target = resolve_safe_path(ws_dir, payload.path)
     except ValueError as exc:
