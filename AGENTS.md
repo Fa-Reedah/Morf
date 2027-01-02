@@ -83,7 +83,9 @@ Gemini cannot use JSON mode and tools together, so the reply is parsed from text
 - A wrong username is checked against a dummy hash so it takes as long as a wrong password.
 - Sessions are JWTs (HS256, 24 hours) sent as `Authorization: Bearer`. The frontend keeps the token in `localStorage`. There is no refresh and no server-side logout, so a stolen token works until it expires.
 - With `APP_ENV=production` the server refuses to start unless `JWT_SECRET` is at least 32 random characters and `ENCRYPTION_KEY` is set.
-- Not built yet: password change, working "Forgot password" (needs email delivery), email verification, httpOnly cookie sessions.
+- `POST /api/auth/change-password` checks the current password, applies the same throttle, and rejects a new password equal to the old one. Settings has a Password card for it.
+- Workspace recovery: `services/workspace_recovery.py` (`ensure_site_workspace`) re-clones GitHub sites when the workspace folder is gone (free hosts wipe disks). Uploaded and pasted sites return 409 asking for a re-upload.
+- Not built yet: working "Forgot password" (needs email delivery), email verification, httpOnly cookie sessions.
 
 ## Preset themes
 
